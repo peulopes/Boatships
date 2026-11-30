@@ -21,7 +21,8 @@ These choices beat the generic examples in the linked documents.
 | Domain reload on Enter Play Mode | Off (Enter Play Mode Options enabled with domain reload disabled). Static resets must work |
 | Protected folders | `Packages/`, `Assets/TutorialInfo/` (Unity template). Wrap, do not edit |
 | Generated content | Prototype scenes and prefabs are built by the builders in `Assets/Boatships/Editor/`. Change the builder and rerun it; do not patch the output |
-| Test command | None yet: the Unity Test Framework is not installed |
+| Test command | With the Editor closed: `<Unity> -batchmode -projectPath . -runTests -testPlatform EditMode -testResults TestResults/editmode.xml` (no `-quit`). Tests live in `Assets/Boatships/Tests/EditMode` (`Boatships.Tests.EditMode`) |
+| Assemblies | `Boatships.Runtime` (`Assets/Boatships/Scripts`), `Boatships.Editor` (`Assets/Boatships/Editor`). New runtime code goes in `Scripts/`; tests reference `Boatships.Runtime` |
 | Compile check | _Not set up yet_ |
 | Player compile check | None yet |
 | Console | _Not set up yet_ |
