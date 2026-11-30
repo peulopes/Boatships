@@ -14,83 +14,12 @@ namespace Boatships.Editor
 {
     public static class BoatshipsCampaignBuilder
     {
-        [MenuItem("Tools/Boatships/Create Campaign Scene (M15-M22)")]
-        public static void CreateScene()
-        {
-            if (EditorApplication.isPlaying) throw new InvalidOperationException("Exit Play Mode first.");
-            Scene current = SceneManager.GetActiveScene();
-            if (!current.IsValid() || string.IsNullOrEmpty(current.path))
-                throw new InvalidOperationException("Open and save the working M14 scene first.");
-            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
-            string path = AssetDatabase.GenerateUniqueAssetPath("Assets/Boatships/Scenes/Boatships_Campaign.unity");
-            if (!AssetDatabase.CopyAsset(current.path, path)) throw new IOException("Could not copy the current scene.");
-            Scene copy = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
-            Install(copy);
-            EditorSceneManager.MarkSceneDirty(copy);
-            EditorSceneManager.SaveScene(copy);
-            var scenes = new List<EditorBuildSettingsScene>(EditorBuildSettings.scenes);
-            if (!scenes.Exists(scene => scene.path == path)) scenes.Add(new EditorBuildSettingsScene(path, true));
-            EditorBuildSettings.scenes = scenes.ToArray();
-            AssetDatabase.SaveAssets();
-            Debug.Log("Boatships campaign created at " + path + ". Open Campaign in Play Mode for the guide.");
-        }
-
-        private static void Install(Scene scene)
-        {
-            if (Object.FindAnyObjectByType<BoatshipsSaveCoordinator>() != null) return;
-            ArchipelagoWorld world = Required<ArchipelagoWorld>();
-            PortEconomy economy = Required<PortEconomy>();
-            PortDocking docking = Required<PortDocking>();
-            BoatshipsCrewProgression progression = Required<BoatshipsCrewProgression>();
-            GameObject player = progression.gameObject;
-            ShipCombatTarget target = player.GetComponent<ShipCombatTarget>();
-            BoatshipsCrewManager crew = player.GetComponent<BoatshipsCrewManager>();
-            ShipArcadeController movement = player.GetComponent<ShipArcadeController>();
-            WeaponGroupCombat weapons = player.GetComponent<WeaponGroupCombat>();
-            BoatshipsShipSaveManager shipSave = Object.FindAnyObjectByType<BoatshipsShipSaveManager>();
-            EnemyShipAI template = Required<EnemyShipAI>();
-            OceanWaves ocean = Required<OceanWaves>();
-            Canvas canvas = Required<Canvas>();
-            if (target == null || crew == null || movement == null || weapons == null)
-                throw new InvalidOperationException("M13 player components are incomplete.");
-            if (shipSave == null)
-            {
-                shipSave = player.AddComponent<BoatshipsShipSaveManager>();
-                shipSave.Configure(world, player.GetComponent<ShipCustomization>(), target.Hull, weapons,
-                    player.GetComponent<ShipFlooding>(), player.transform);
-            }
-            world.EnableCampaignBiomes();
-            target.Hull.EnableStructuralIntegrity();
-            GameObject host = new GameObject("Boatships Campaign");
-            BoatshipsRescueSystem rescue = Object.FindAnyObjectByType<BoatshipsRescueSystem>();
-            BattleLootSystem battleLoot = Required<BattleLootSystem>();
-            battleLoot.EnablePersistentWreck();
-            if (rescue == null)
-            {
-                rescue = host.AddComponent<BoatshipsRescueSystem>();
-                rescue.Configure(world, economy, progression, player.transform, ocean, battleLoot, null, null, null);
-            }
-            BoatshipsConstruction construction = player.GetComponent<BoatshipsConstruction>();
-            if (construction == null) construction = player.AddComponent<BoatshipsConstruction>();
-            BoatshipsEncounterDirector director = host.AddComponent<BoatshipsEncounterDirector>();
-            director.Configure(world, economy, target, template, ocean);
-            BoatshipsBoarding boarding = host.AddComponent<BoatshipsBoarding>();
-            boarding.Configure(director, progression, crew, movement, weapons, docking);
-            BoatshipsCampaignJournal journal = host.AddComponent<BoatshipsCampaignJournal>();
-            journal.Configure(world, economy, docking, target, weapons, movement);
-            BoatshipsSaveCoordinator saves = host.AddComponent<BoatshipsSaveCoordinator>();
-            saves.Configure(economy, shipSave, crew, progression, director);
-            BoatshipsMobilePresentation presentation = host.AddComponent<BoatshipsMobilePresentation>();
-            presentation.Configure(canvas, ocean, weapons, target);
-            BoatshipsCampaignHUD hud = host.AddComponent<BoatshipsCampaignHUD>();
-            hud.Configure(presentation, construction, director, boarding, journal, saves, economy, docking);
-            PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
-        }
+        private const string CampaignScenePath = "Assets/Boatships/Scenes/Boatships_Campaign.unity";
 
         private static T Required<T>() where T : Object
         {
             T value = Object.FindAnyObjectByType<T>();
-            if (value == null) throw new InvalidOperationException("The scene is missing " + typeof(T).Name + ". Use the working M14 scene.");
+            if (value == null) throw new InvalidOperationException("The scene is missing " + typeof(T).Name + ". Open " + CampaignScenePath + " first.");
             return value;
         }
 
@@ -205,9 +134,7 @@ namespace Boatships.Editor
 
         public static void ValidateBatch()
         {
-            string source = "Assets/Boatships/Scenes/Boatships_M12_CrewManagement.unity";
-            EditorSceneManager.OpenScene(source, OpenSceneMode.Single);
-            CreateScene();
+            EditorSceneManager.OpenScene(CampaignScenePath, OpenSceneMode.Single);
             ValidateCampaign();
             RunHullChecks();
             RunSaveChecks();
@@ -235,17 +162,9 @@ namespace Boatships.Editor
 
         private static void OpenLatestCampaign()
         {
-            string selected = null;
-            DateTime latest = DateTime.MinValue;
-            foreach (string guid in AssetDatabase.FindAssets("Boatships_Campaign t:Scene", new[] { "Assets/Boatships/Scenes" }))
-            {
-                string path = AssetDatabase.GUIDToAssetPath(guid);
-                DateTime modified = File.GetLastWriteTimeUtc(path);
-                if (modified <= latest) continue;
-                selected = path; latest = modified;
-            }
-            if (selected == null) throw new InvalidOperationException("Create a campaign scene first.");
-            EditorSceneManager.OpenScene(selected, OpenSceneMode.Single);
+            if (AssetDatabase.LoadAssetAtPath<SceneAsset>(CampaignScenePath) == null)
+                throw new InvalidOperationException("Missing campaign scene: " + CampaignScenePath);
+            EditorSceneManager.OpenScene(CampaignScenePath, OpenSceneMode.Single);
         }
 
         private static void Build(BuildTarget target, string destination)
