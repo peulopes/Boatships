@@ -7,8 +7,8 @@ using UnityEngine;
 namespace Boatships.Editor
 {
     /// <summary>
-    /// One-shot tool that removes the milestone prototype scenes, their builders and Unity template
-    /// leftovers, then makes Boatships_Campaign the only scene in the build list.
+    /// One-shot tool that removes the milestone prototype scenes, their builders, the runtime scripts
+    /// only they used and Unity template leftovers, then makes Boatships_Campaign the only build scene.
     /// Removes itself when it is done. Assets go to the OS trash; git also has every file.
     /// </summary>
     public static class BoatshipsLegacyCleanup
@@ -60,6 +60,10 @@ namespace Boatships.Editor
             k_Editor + "BoatshipsCrewProgressionBuilder.cs",
             k_Editor + "BoatshipsRescueBuilder.cs",
             k_Editor + "BoatshipsShipPersistenceBuilder.cs",
+
+            // Runtime scripts that only the milestone scenes and builders used
+            "Assets/Boatships/Scripts/IsometricFollowCamera.cs",
+            "Assets/Boatships/Scripts/Saving/BoatshipsShipSaveHUD.cs",
 
             // Unity template leftovers (SampleSceneProfile stays: the URP assets use it)
             "Assets/Scenes/SampleScene.unity",
