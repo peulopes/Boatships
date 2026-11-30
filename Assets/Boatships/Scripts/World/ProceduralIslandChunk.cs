@@ -5,7 +5,7 @@ using UnityEngine;
 namespace Boatships
 {
     /// <summary>Overall geography of an island. See <see cref="ProceduralIslandChunk.ShapeOf"/>.</summary>
-    public enum IslandShape { Rolling, Peak, Atoll, Crescent, Twin, Ridge, Mesa, Lowland }
+    public enum IslandShape { Rolling, Peak, Atoll, Crescent, Twin, Ridge, Mesa, Lowland, Continent }
 
     /// <summary>One island = one terrain mesh (three material regions) plus a few
     /// lightweight decoration objects. Meshes are disposed when chunks unload.</summary>
@@ -14,6 +14,8 @@ namespace Boatships
     {
         /// <summary>How far beyond the coastline ships keep to (before their clearance) sea stacks may stand, in metres.</summary>
         private const float SeaStackMinOffshore = 5f;
+        /// <summary>Grid steps across a continent cell (90 m): about 1.5 m apart, still within 16-bit mesh indices.</summary>
+        private const int ContinentResolution = 60;
         private const float SeaStackMaxOffshore = 12f;
 
         private Mesh terrainMesh;
@@ -41,8 +43,9 @@ namespace Boatships
             }
             // Cliffs, craters and reefs need a finer grid than gentle hills.
             resolution = Mathf.Clamp(Mathf.Max(resolution, 36), 8, 48);
-            float radius = site.Radius;
-            float total = radius * 2f;
+            // A continent cell fills its whole cell (a wider square, so a finer grid), meeting its neighbours edge to edge.
+            if (site.OnContinent) resolution = ContinentResolution;
+            float total = (site.TerrainHalfSize > 0f ? site.TerrainHalfSize : site.Radius) * 2f;
             int row = resolution + 1;
             Vector3[] positions = new Vector3[row * row];
             Vector2[] uv = new Vector2[positions.Length];
@@ -92,7 +95,8 @@ namespace Boatships
             treeCrownMesh = sharedCrownMesh;
             DecorationRange(shape, out float minY, out float maxY);
             bool palms = site.Biome == IslandBiome.Tropical &&
-                (shape == IslandShape.Atoll || shape == IslandShape.Lowland || shape == IslandShape.Crescent || shape == IslandShape.Twin);
+                (shape == IslandShape.Atoll || shape == IslandShape.Lowland || shape == IslandShape.Crescent || shape == IslandShape.Twin ||
+                 site.Region == ContinentRegion.Polynesia || site.Region == ContinentRegion.Africa);
             int trees = site.Biome == IslandBiome.Volcanic ? random.Next(1, 4) : TreeCount(shape, random);
             int rocks = shape == IslandShape.Peak || shape == IslandShape.Ridge ? random.Next(5, 10) :
                 shape == IslandShape.Atoll || shape == IslandShape.Lowland ? random.Next(0, 3) : random.Next(2, 6);
@@ -148,6 +152,7 @@ namespace Boatships
         /// <summary>Overall geography of an island, chosen from its seed (and biome).</summary>
         public static IslandShape ShapeOf(ArchipelagoWorld.IslandSite site)
         {
+            if (site.OnContinent) return IslandShape.Continent;
             float roll = Param(site, 1);
             // Ports need a gentle shore for the town and pier.
             if (site.Kind == IslandKind.PortSite)
@@ -184,6 +189,7 @@ namespace Boatships
                 case IslandShape.Ridge: return "ridge island";
                 case IslandShape.Mesa: return "table-top island";
                 case IslandShape.Lowland: return "sandy cay";
+                case IslandShape.Continent: return "coast of " + ContinentLayout.Name(site.Region);
                 default: return "hill island";
             }
         }
@@ -202,6 +208,7 @@ namespace Boatships
                 case IslandShape.Ridge: return "A long, jagged ridge runs the length of the island.";
                 case IslandShape.Mesa: return "Sheer cliffs climb from a narrow beach to a flat summit.";
                 case IslandShape.Lowland: return "Low dunes and salt ponds barely rise above the waves.";
+                case IslandShape.Continent: return "The great continent's shore runs north and south beyond sight.";
                 default: return "Green hills roll down to sandy beaches.";
             }
         }
@@ -286,6 +293,7 @@ namespace Boatships
             float r = site.Radius;
             switch (ShapeOf(site))
             {
+                case IslandShape.Continent: return ContinentLayout.Height(seed, worldX, worldZ, site.TerrainHalfSize * 2f, site.Biome);
                 case IslandShape.Peak: return PeakHeight(site, localX, localZ, distance, r, noise, fine);
                 case IslandShape.Atoll: return AtollHeight(site, localX, localZ, distance, r, noise, fine);
                 case IslandShape.Crescent: return CrescentHeight(site, localX, localZ, distance, r, noise);
@@ -479,6 +487,7 @@ namespace Boatships
                 case IslandShape.Twin: return random.Next(8, 14);
                 case IslandShape.Mesa: return random.Next(5, 10);
                 case IslandShape.Ridge: return random.Next(6, 11);
+                case IslandShape.Continent: return random.Next(16, 26);
                 default: return random.Next(7, 13);
             }
         }
@@ -652,7 +661,7 @@ namespace Boatships
         public static float HarbourYaw(ArchipelagoWorld.IslandSite site) => PortYaw(site);
 
         private static float PortYaw(ArchipelagoWorld.IslandSite site) =>
-            (float)new System.Random(site.DetailSeed).NextDouble() * 360f;
+            site.OnContinent ? ContinentLayout.HarbourYaw(site.Region) : (float)new System.Random(site.DetailSeed).NextDouble() * 360f;
 
         private static Quaternion PortRotation(ArchipelagoWorld.IslandSite site) => Quaternion.Euler(0f, PortYaw(site), 0f);
 

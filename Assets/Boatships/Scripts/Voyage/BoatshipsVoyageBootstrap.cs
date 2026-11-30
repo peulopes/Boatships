@@ -73,6 +73,8 @@ namespace Boatships
             BoatshipsShipBattle shipBattle = host.AddComponent<BoatshipsShipBattle>();
             shipBattle.Configure(firstPerson, director, economy, character, Object.FindAnyObjectByType<BoatshipsCrewManager>(), ocean, travel);
             travel.BindShipBattle(shipBattle);
+            // The continent's shipwrights build their region's vessel class for the flagship.
+            host.AddComponent<BoatshipsShipCommissions>().Configure(travel, economy, flagship.transform);
             // Coastal exploring in first person: sail in at the wheel, row ashore and walk the island.
             // Ashore: driftwood, forage, flotsam, castaways, shrines, pirate caches and charted treasure.
             BoatshipsShoreFinds shoreFinds = host.AddComponent<BoatshipsShoreFinds>();

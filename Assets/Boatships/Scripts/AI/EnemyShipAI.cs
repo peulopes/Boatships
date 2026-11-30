@@ -59,6 +59,10 @@ namespace Boatships
         private Vector3 planarVelocity;
         /// <summary>After a crash she regains her way over a few seconds (1 = full speed).</summary>
         private float crashSpeedFactor = 1f;
+        /// <summary>How her vessel class sails compared with the classic sloop.</summary>
+        private float classSpeed = 1f, classTurning = 1f;
+
+        public ContinentRegion VesselRegion { get; private set; }
 
         public void ConfigureEncounter(EncounterKind kind, int tier, Vector3 origin)
         {
@@ -124,6 +128,45 @@ namespace Boatships
 
         public EnemyState State => state;
         public Vector3 PlanarVelocity => planarVelocity;
+
+        /// <summary>Rebuilds this ship as a region's vessel class: her hull takes the class's proportions (call before
+        /// restoring saved damage), her rig becomes the region's, and her guns, collision box and sailing follow suit.</summary>
+        public bool ApplyRegionalClass(ContinentRegion region)
+        {
+            HullDefinition definition = BoatshipsRegionalHulls.Definition(region);
+            VoxelHull hull = self != null ? self.Hull : null;
+            if (definition == null || hull == null || hull.Definition == null || hull.Definition == definition) return false;
+            if (!BoatshipsRegionalHulls.TryGetClass(region, out RegionalShipClass shipClass)) return false;
+            HullDefinition old = hull.Definition;
+            Vector3 stretch = BoatshipsRegionalHulls.Stretch(old, definition);
+            Transform oldRig = hull.transform.Find("Pirate Rig");
+            if (oldRig != null) { oldRig.name = "Old Rig"; Destroy(oldRig.gameObject); }
+            hull.Configure(definition, hull.GetComponent<MeshRenderer>().sharedMaterial);
+            Transform rig = new GameObject("Pirate Rig").transform;
+            rig.SetParent(hull.transform, false);
+            rig.localPosition = new Vector3(0f, HullShape.DeckY(definition) - 0.1f, HullShape.HalfLength(definition) * 0.19f);
+            BoatshipsRegionalVessels.BuildRig(region, rig, definition, null);
+            // Her broadside moves out to the new beam and along the new length.
+            var guns = new List<Transform>();
+            foreach (Transform part in GetComponentsInChildren<Transform>())
+                if (part != transform && part.Find("Barrel") != null && part.GetComponentInChildren<VoxelHull>() == null &&
+                    !part.IsChildOf(hull.transform)) guns.Add(part);
+            foreach (Transform gun in guns) Stretch(gun, stretch);
+            // A muzzle inside a gun model has already moved with it.
+            foreach (Transform muzzle in Muzzles)
+                if (muzzle != null && !guns.Exists(gun => muzzle.IsChildOf(gun))) Stretch(muzzle, stretch);
+            BoatshipsRegionalHulls.FitCollider(GetComponent<BoxCollider>(), old, definition);
+            classSpeed = shipClass.Speed;
+            classTurning = shipClass.Turning;
+            VesselRegion = region;
+            return true;
+        }
+
+        private static void Stretch(Transform part, Vector3 stretch)
+        {
+            Vector3 local = part.localPosition;
+            part.localPosition = new Vector3(local.x * stretch.x, local.y, local.z * stretch.z);
+        }
 
         public void Shove(Vector3 worldOffset, float speedKept)
         {
@@ -284,10 +327,10 @@ namespace Boatships
 
         private void FollowOcean(float dt, float forwardSpeed, float heading)
         {
-            float yaw = Mathf.MoveTowardsAngle(body.rotation.eulerAngles.y, heading, turnRate * dt);
+            float yaw = Mathf.MoveTowardsAngle(body.rotation.eulerAngles.y, heading, turnRate * classTurning * dt);
             Quaternion rotation = Quaternion.Euler(0f, yaw, 0f);
             crashSpeedFactor = Mathf.MoveTowards(crashSpeedFactor, 1f, CrashRecoveryPerSecond * dt);
-            planarVelocity = (rotation * Vector3.forward) * forwardSpeed * crashSpeedFactor;
+            planarVelocity = (rotation * Vector3.forward) * forwardSpeed * crashSpeedFactor * classSpeed;
             Vector3 p = body.position + planarVelocity * dt + pendingShove;
             pendingShove = Vector3.zero;
             float targetY = ocean.SampleHeight(p.x, p.z, Time.fixedTime) + heightAboveWaves;

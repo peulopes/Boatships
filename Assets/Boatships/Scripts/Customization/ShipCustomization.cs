@@ -40,6 +40,9 @@ namespace Boatships
         [SerializeField] private ShipEquipmentDefinition rudder;
 
         private readonly List<Placement> installed = new List<Placement>();
+        // The helm and the open-slot markers, made for the current hull style (rebuilt on a refit).
+        private readonly List<GameObject> fittings = new List<GameObject>();
+        private bool started;
         private readonly List<RaycastResult> uiHits = new List<RaycastResult>();
         private ShipEquipmentDefinition selected;
         private bool removeMode;
@@ -116,6 +119,7 @@ namespace Boatships
             // Start with the ship style's mast, helm and rudder, and one cannon on each side.
             // The remaining cannon ports are left open for the shipyard.
             BuildFittings();
+            started = true;
             TryInstallHardpoint(mast, FirstSlotId(HullHardpointType.Mast));
             TryInstallHardpoint(rudder, FirstSlotId(HullHardpointType.Rudder));
             InstallStarterCannons();
@@ -123,6 +127,57 @@ namespace Boatships
             chargeForNewPlacements = inventory != null;
             SetShipyard(true);
             Status = "Shipyard ready. Click the deck to place equipment.";
+        }
+
+        /// <summary>Rebuilds the ship on another hull style (a new, undamaged hull): fittings are made for the new
+        /// layout and the equipment is carried across where it fits. Paid-for pieces that no longer fit go back to
+        /// the stores. A mast, rudder and a gun in every port come with the new hull. Returns the pieces left out.</summary>
+        public int RefitHull(HullDefinition definition)
+        {
+            if (hull == null || definition == null) return 0;
+            List<ShipEquipmentRecord> carried = CaptureEquipment();
+            for (int i = installed.Count - 1; i >= 0; --i) RemoveIndex(i, false);
+            foreach (GameObject fitting in fittings) if (fitting != null) Destroy(fitting);
+            fittings.Clear();
+            hull.Configure(definition, hull.GetComponent<MeshRenderer>().sharedMaterial);
+            // Before Start, Start itself builds the fittings for whatever hull the ship has by then.
+            if (started) BuildFittings();
+            int left = 0;
+            bool wasRestoring = restoringPlacements;
+            restoringPlacements = true;
+            try
+            {
+                for (int pass = 0; pass < 2; ++pass)
+                foreach (ShipEquipmentRecord item in carried)
+                {
+                    ShipEquipmentDefinition def = item != null ? FindDefinition(item.itemId) : null;
+                    if (def == null || IsSlotted(def) != (pass == 0)) continue;
+                    bool fits = IsSlotted(def)
+                        ? TryInstallHardpoint(def, item.hardpointId) || TryInstallHardpoint(def, FirstFreeSlotId(SlotType(def)))
+                        : TryInstallDeck(def, item.x, item.z, item.rotationSteps);
+                    if (fits)
+                    {
+                        Placement placed = installed[installed.Count - 1];
+                        placed.persistentId = string.IsNullOrEmpty(item.instanceKey) ? Guid.NewGuid().ToString("N") : item.instanceKey;
+                        placed.paidFromInventory = item.paidFromInventory;
+                        continue;
+                    }
+                    left++;
+                    if (item.paidFromInventory && inventory != null) inventory.RefundEquipment(def.Kind);
+                }
+                if (!SlotTypeFilled(HullHardpointType.Mast)) TryInstallHardpoint(mast, FirstSlotId(HullHardpointType.Mast));
+                if (!SlotTypeFilled(HullHardpointType.Rudder)) TryInstallHardpoint(rudder, FirstSlotId(HullHardpointType.Rudder));
+            }
+            finally { restoringPlacements = wasRestoring; }
+            InstallStarterCannons();
+            return left;
+        }
+
+        private bool SlotTypeFilled(HullHardpointType type)
+        {
+            foreach (HullHardpoint slot in hull.Definition.Hardpoints)
+                if (slot.type == type && SlotFilled(slot.id)) return true;
+            return false;
         }
 
         /// <summary>A new or recovered ship comes fully armed: every empty cannon port (with intact deck)
@@ -464,6 +519,7 @@ namespace Boatships
                 if (slot.type == HullHardpointType.Helm) BuildHelm(slot, wood, iron);
                 if (slot.type != HullHardpointType.Cannon && slot.type != HullHardpointType.Upgrade) continue;
                 var marker = new GameObject(slot.type == HullHardpointType.Cannon ? "Open Cannon Port" : "Open Upgrade Slot");
+                fittings.Add(marker);
                 marker.transform.SetParent(hull.transform, false);
                 marker.transform.localPosition = slot.localPosition;
                 marker.transform.localRotation = Quaternion.Euler(0f, slot.yaw, 0f);
@@ -493,6 +549,7 @@ namespace Boatships
         private void BuildHelm(HullHardpoint slot, Material wood, Material iron)
         {
             Transform helm = new GameObject("Ship's Helm").transform;
+            fittings.Add(helm.gameObject);
             helm.SetParent(hull.transform, false);
             helm.localPosition = slot.localPosition;
             helm.localRotation = Quaternion.Euler(0f, slot.yaw, 0f);

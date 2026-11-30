@@ -182,6 +182,8 @@ namespace Boatships
 
             BuildBackStreets(plaza, inland, landing);
             BuildWaterfront(landing, inland, sideways);
+            // A region's city on the continent moors the vessels its sailors build.
+            if (site.OnContinent) BoatshipsRegionalVessels.Moor(site.Region, root.transform, dock2, inland, sideways, H);
             BuildPeople(plaza, inland, landing, sideways);
             // Thousands of cobbles, beams and trims become one renderer per material; townsfolk stay animated.
             BoatshipsMeshBatcher.Combine(root.transform, null, KeptParts);

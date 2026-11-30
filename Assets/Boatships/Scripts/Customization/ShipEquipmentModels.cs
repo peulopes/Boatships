@@ -65,6 +65,9 @@ namespace Boatships
 
         private static void Mast(Transform item, Material sailCloth, HullDefinition hull)
         {
+            // A regional vessel class carries its own rig: lateen, battened, crab-claw, stacked square sails…
+            ContinentRegion region = BoatshipsRegionalHulls.RegionOf(hull);
+            if (region != ContinentRegion.None) { BoatshipsRegionalVessels.BuildRig(region, item, hull, sailCloth); return; }
             Vector3 step = item.localPosition;
             Vector3 up = Vector3.up;
             var rig = new LowPolyMesh(Count);

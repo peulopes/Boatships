@@ -97,7 +97,19 @@ namespace Boatships
 
     public static class BoatshipsFactions
     {
-        public static int OfPort(Vector2Int cell) => Mathf.Abs(cell.x % 3 + cell.y % 3) % 3;
+        /// <summary>The faction holding a port at the start. Continent cities belong to their region's faction
+        /// (continent worlds only: <see cref="ContinentActive"/>).</summary>
+        public static int OfPort(Vector2Int cell)
+        {
+            ContinentRegion region = ContinentActive ? ContinentLayout.RegionAt(cell) : ContinentRegion.None;
+            return region != ContinentRegion.None ? ContinentLayout.Faction(region) : Mathf.Abs(cell.x % 3 + cell.y % 3) % 3;
+        }
+
+        /// <summary>Set by the world when it generates a continent; reset on load because domain reload may be off.</summary>
+        public static bool ContinentActive { get; set; }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => ContinentActive = false;
         public static string Name(int faction) =>
             faction == 0 ? "Merchant League" : faction == 1 ? "Royal Navy" : "Free Ports";
         public static string Name(HomeRegion region) => Name((int)region);
@@ -129,6 +141,7 @@ namespace Boatships
 
         public static string Island(ArchipelagoWorld.IslandSite site)
         {
+            if (site.OnContinent) return ContinentLayout.Name(site.Region);
             uint h = (uint)site.DetailSeed;
             string name = Front[h % (uint)Front.Length] + Back[(h / 31u) % (uint)Back.Length];
             return site.Kind == IslandKind.PortSite ? "Port " + name : name;

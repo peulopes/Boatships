@@ -228,6 +228,8 @@ namespace Boatships
         public Func<MapParty, ArchipelagoWorld.IslandSite, bool> ArrivalHandler;
         /// <summary>Extra options for a port's town menu and for an island's menu (site, options, back).</summary>
         public Action<ArchipelagoWorld.IslandSite, List<MapMenuOption>, Action> TownOptions, IslandOptions;
+        /// <summary>Extra shipwright services for a captain with a ship (regional vessel commissions).</summary>
+        public Action<ArchipelagoWorld.IslandSite, List<MapMenuOption>, Action> ShipwrightOptions;
         public IReadOnlyList<ArchipelagoWorld.IslandSite> PortSites => ports;
         public IReadOnlyList<ArchipelagoWorld.IslandSite> IslandSites => islands;
         public BoatshipsWorldMapView View => view;
@@ -739,6 +741,8 @@ namespace Boatships
         /// <summary>Moves toward a goal, sliding around island coastlines.</summary>
         private Vector2 Step(Vector2 position, Vector2 goal, float step, out Vector2 heading)
         {
+            // With the continent in the way, make for the nearest strait first.
+            goal = world.RouteGoal(position, goal);
             Vector2 toGoal = goal - position;
             float distance = toGoal.magnitude;
             heading = distance > 0.001f ? toGoal / distance : Vector2.up;
@@ -1596,6 +1600,7 @@ namespace Boatships
                     () => { economy.RepairShip(docking.Hull, docking.Flooding); ShipwrightMenu(site, economy.LastMessage); },
                     gold > 0 && economy.Gold >= gold && economy.Wood >= wood));
                 options.Add(new MapMenuOption("Open the shipyard (build and refit your ship)", () => EnterPort(site)));
+                ShipwrightOptions?.Invoke(site, options, () => ShipwrightMenu(site, null));
                 int taken = economy.CapturedShips().Count;
                 options.Add(new MapMenuOption(taken > 0 ? "Your company's ships — appoint captains or sell (" + taken + ")" :
                     "Sell a ship (you have no captured ships)", () => CompanyMenu(() => ShipwrightMenu(site, null)), taken > 0));

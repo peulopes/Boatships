@@ -175,6 +175,15 @@ namespace Boatships
                 Debug.LogError("Boatships M11: " + status + " File: " + path, this);
                 return;
             }
+            // A flagship rebuilt as a regional vessel class sails on that hull again.
+            HullDefinition regional = saved.hullId != hull.Definition.HullId ? BoatshipsRegionalHulls.FromId(saved.hullId) : null;
+            if (regional != null && saved.seed == loadedSeed)
+            {
+                HullDefinition built = hull.Definition;
+                shipyard.RefitHull(regional);
+                BoatshipsRegionalHulls.FitCollider(shipRoot != null ? shipRoot.GetComponent<BoxCollider>() : null, built, regional);
+                BoatshipsRegionalHulls.ApplySailing(shipRoot != null ? shipRoot.GetComponent<ShipArcadeController>() : null, regional);
+            }
             if (saved.saveVersion != 1 || saved.seed != loadedSeed ||
                 saved.shipId != "player_flagship" || saved.hullId != hull.Definition.HullId)
             {

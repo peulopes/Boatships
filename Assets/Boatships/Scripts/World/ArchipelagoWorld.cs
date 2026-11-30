@@ -22,6 +22,13 @@ namespace Boatships
             public IslandKind Kind;
             public int DetailSeed;
             public IslandBiome Biome;
+            /// <summary>For a city on the continent, the region it represents (None for an island).</summary>
+            public ContinentRegion Region;
+            /// <summary>Half the side of the terrain square built for this site; 0 means its radius. Continent cells
+            /// fill their whole cell, so neighbouring rows join into one coast.</summary>
+            public float TerrainHalfSize;
+
+            public bool OnContinent => Region != ContinentRegion.None;
         }
 
         /// <summary>A rock standing in open water off an island's coast, seen from above.</summary>
@@ -88,8 +95,16 @@ namespace Boatships
                 if (!value && started) UpdateLoadedChunks();
             }
         }
+        [Tooltip("Campaign world: a continent of regional cities down the middle, islands around it, climate by latitude.")]
         [SerializeField] private bool campaignBiomes;
         public void EnableCampaignBiomes() => campaignBiomes = true;
+        /// <summary>True when this world has the continent (every campaign world does).</summary>
+        public bool HasContinent => campaignBiomes;
+
+        /// <summary>Where a ship should steer next on its way to <paramref name="goal"/>: through a strait when the
+        /// continent stands between them, otherwise straight for the goal.</summary>
+        public Vector2 RouteGoal(Vector2 from, Vector2 goal) =>
+            HasContinent ? ContinentLayout.RouteGoal(seed, from, goal, cellSize) : goal;
 
         public int Seed => seed;
         public void UseSeed(int newSeed)
@@ -161,16 +176,20 @@ namespace Boatships
             sites.Clear();
             stale.Clear();
             lastCell = new Vector2Int(int.MinValue, int.MinValue);
+            // One cell row per continent region (the scene's grid size is for the prototype worlds).
+            if (HasContinent) cellsPerAxis = ContinentLayout.CellsPerAxis;
+            BoatshipsFactions.ContinentActive = HasContinent;
             int lower = -cellsPerAxis / 2;
             int upper = lower + cellsPerAxis;
             for (int z = lower; z < upper; z++)
             for (int x = lower; x < upper; x++)
             {
                 Vector2Int cell = new Vector2Int(x, z);
+                if (HasContinent && x == ContinentLayout.Column) { AddContinentCity(cell); continue; }
                 // Safe starting cell; at least one island is guaranteed immediately north.
-                if (x == 0 && z == 0) continue;
+                if (!HasContinent && x == 0 && z == 0) continue;
                 System.Random rng = new System.Random(StableHash(seed, x, z));
-                bool guaranteed = x == 0 && z == 1;
+                bool guaranteed = !HasContinent && x == 0 && z == 1;
                 if (!guaranteed && rng.NextDouble() > 0.72) continue;
                 float jitterX = ((float)rng.NextDouble() - 0.5f) * cellSize * 0.22f;
                 float jitterZ = ((float)rng.NextDouble() - 0.5f) * cellSize * 0.22f;
@@ -186,7 +205,7 @@ namespace Boatships
                     Radius = radius,
                     Kind = kind,
                     DetailSeed = StableHash(seed + 71, x, z),
-                    Biome = campaignBiomes ? (IslandBiome)((uint)StableHash(seed + 91, x, z) % 3u) : IslandBiome.Tropical
+                    Biome = HasContinent ? ContinentLayout.IslandBiomeAt(z, (uint)StableHash(seed + 91, x, z)) : IslandBiome.Tropical
                 });
             }
             gridLower = lower;
@@ -200,6 +219,27 @@ namespace Boatships
                 siteGridUsed[index] = true;
             }
             if (started) UpdateLoadedChunks();
+        }
+
+        /// <summary>A region's harbour city on the continent: a port whose terrain fills the whole cell. Its radius is set
+        /// so the usual "radius × ShoreRadiusFactor" coastline falls on the continent's shore at the city.</summary>
+        private void AddContinentCity(Vector2Int cell)
+        {
+            ContinentRegion region = ContinentLayout.RegionAt(cell);
+            if (region == ContinentRegion.None) return;
+            float z = cell.y * cellSize;
+            float shore = Mathf.Max(8f, ContinentLayout.HalfWidth(seed, z, cellSize));
+            sites.Add(cell, new IslandSite
+            {
+                Cell = cell,
+                Center = new Vector2(cell.x * cellSize, z),
+                Radius = shore / ShoreRadiusFactor,
+                Kind = IslandKind.PortSite,
+                DetailSeed = StableHash(seed + 71, cell.x, cell.y),
+                Biome = ContinentLayout.Biome(region),
+                Region = region,
+                TerrainHalfSize = cellSize * 0.5f
+            });
         }
 
         private void Update()
@@ -387,8 +427,10 @@ namespace Boatships
             return position;
         }
 
-        private static Vector2 PushOut(Vector2 p, IslandSite island, float clearance) =>
-            PushOutOfCircle(p, island.Center, island.Radius * ShoreRadiusFactor + clearance);
+        private Vector2 PushOut(Vector2 p, IslandSite island, float clearance) =>
+            island.OnContinent
+                ? ContinentLayout.PushOut(seed, p, cellSize, clearance)
+                : PushOutOfCircle(p, island.Center, island.Radius * ShoreRadiusFactor + clearance);
 
         /// <summary>Moves a point inside a circle straight out to its edge; points outside are returned unchanged.</summary>
         public static Vector2 PushOutOfCircle(Vector2 p, Vector2 center, float radius)

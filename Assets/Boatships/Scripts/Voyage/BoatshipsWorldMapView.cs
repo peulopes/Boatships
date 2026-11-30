@@ -414,7 +414,8 @@ namespace Boatships
                 {
                     if (!world.TryGetIsland(new Vector2Int(cx + ox, cz + oz), out ArchipelagoWorld.IslandSite site)) continue;
                     float dx = wx - site.Center.x, dz = wz - site.Center.y;
-                    float reach = site.Radius * 1.12f;
+                    // A continent cell's terrain fills its square cell, corners included.
+                    float reach = site.OnContinent ? site.TerrainHalfSize * 1.45f : site.Radius * 1.12f;
                     if (dx * dx + dz * dz > reach * reach) continue;
                     float h = ProceduralIslandChunk.Height(site, world.Seed, dx, dz);
                     if (h <= best) continue;

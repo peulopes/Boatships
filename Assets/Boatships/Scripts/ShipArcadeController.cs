@@ -39,6 +39,9 @@ namespace Boatships
         public float HullDraft { get; set; }
         /// <summary>An overloaded hold slows the ship (set by the inventory).</summary>
         public float CargoSpeedMultiplier { get; set; } = 1f;
+        /// <summary>How the ship's vessel class sails compared with the classic sloop (see BoatshipsRegionalHulls).</summary>
+        public float ClassSpeedMultiplier { get; set; } = 1f;
+        public float ClassTurnMultiplier { get; set; } = 1f;
 
         /// <summary>First-person sailing: the helm and sails drive the ship instead of WASD.
         /// Throttle is the sail setting (-0.35 backing … 1 full sail) and persists when nobody is at the wheel.</summary>
@@ -84,7 +87,7 @@ namespace Boatships
                 if (!holdingCourse)
                 {
                     holdingCourse = true;
-                    float top = forwardSpeed * Mathf.Max(0.1f, UpgradeSpeedMultiplier * HullSpeedMultiplier);
+                    float top = forwardSpeed * Mathf.Max(0.1f, UpgradeSpeedMultiplier * HullSpeedMultiplier * ClassSpeedMultiplier);
                     heldThrottle = Mathf.Clamp(currentSpeed / top, -1f, 1f);
                 }
                 return new Vector2(0f, heldThrottle);
@@ -108,11 +111,11 @@ namespace Boatships
                 ? input.y * forwardSpeed * Mathf.Clamp(CrewSpeedMultiplier, 0.5f, 1.5f)
                 : input.y * reverseSpeed * Mathf.Clamp(CrewSpeedMultiplier, 0.5f, 1.5f);
             float speedChange = Mathf.Abs(input.y) > 0.01f ? acceleration : deceleration;
-            targetSpeed *= UpgradeSpeedMultiplier * HullSpeedMultiplier * Mathf.Clamp(CargoSpeedMultiplier, 0.3f, 1f);
+            targetSpeed *= UpgradeSpeedMultiplier * HullSpeedMultiplier * ClassSpeedMultiplier * Mathf.Clamp(CargoSpeedMultiplier, 0.3f, 1f);
             currentSpeed = Mathf.MoveTowards(currentSpeed, targetSpeed, speedChange * Time.fixedDeltaTime);
 
             Quaternion yaw = body.rotation * Quaternion.Euler(
-                0f, input.x * turningSpeedDeg * Mathf.Clamp(CrewTurnMultiplier, 0.5f, 1.5f) * Time.fixedDeltaTime, 0f);
+                0f, input.x * turningSpeedDeg * Mathf.Clamp(CrewTurnMultiplier, 0.5f, 1.5f) * ClassTurnMultiplier * Time.fixedDeltaTime, 0f);
 
             Vector3 next = body.position + (yaw * Vector3.forward) * currentSpeed * Time.fixedDeltaTime + pendingShove;
             pendingShove = Vector3.zero;

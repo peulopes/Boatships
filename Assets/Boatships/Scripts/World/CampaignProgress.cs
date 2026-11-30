@@ -58,6 +58,10 @@ namespace Boatships
         public float defenderHealth = 100f;
         public List<ShipVoxelRecord> damage = new List<ShipVoxelRecord>();
         public ShipFloodRecord flooding;
+        /// <summary>The region whose vessel class she is (None: the classic sloop). Chosen once, when she first sails,
+        /// because her saved damage only fits that hull.</summary>
+        public ContinentRegion region;
+        public bool regionChosen;
 
         // ── Crew and prize state ──
         /// <summary>Sailors still alive aboard. -1 = not yet mustered (older saves). Killing all of them takes the ship intact.</summary>

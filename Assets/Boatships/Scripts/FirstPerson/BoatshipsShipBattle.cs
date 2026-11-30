@@ -152,8 +152,10 @@ namespace Boatships
             BoatshipsShipCrew crew = BoatshipsShipCrew.Attach(actor, 1, ocean, Mathf.Max(1.8f, 3.6f - tier * 0.3f), 16f + tier * 5f,
                 26f + tier * 8f, 5f + tier * 2f, () => { if (planks <= 0) return false; planks--; return true; }, () => planks);
             if (crew == null) return;
+            string vessel = BoatshipsRegionalHulls.TryGetClass(record.region, out RegionalShipClass shipClass)
+                ? shipClass.VesselName : record.kind.ToString();
             var enemy = new Enemy { Id = id, Actor = actor, Crew = crew, AI = actor.GetComponent<EnemyShipAI>(),
-                Name = record.kind.ToString().ToLowerInvariant() };
+                Name = vessel.ToLowerInvariant() };
             // A man-o'-war carries a far bigger crew.
             int count = Mathf.Clamp(2 + tier + (record.kind == EncounterKind.ManOfWar ? 3 : 0), 3, 10);
             for (int i = 0; i < count; i++)

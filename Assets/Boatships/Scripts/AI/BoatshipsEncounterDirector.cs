@@ -277,6 +277,9 @@ namespace Boatships
             clone.name = record.kind + " " + record.shipName + " " + record.id;
             clone.SetActive(true);
             ShipCombatTarget target = clone.GetComponent<ShipCombatTarget>();
+            ChooseVesselClass(record);
+            // The hull's proportions must be set before her saved damage is laid on it.
+            if (record.region != ContinentRegion.None) clone.GetComponent<EnemyShipAI>().ApplyRegionalClass(record.region);
             target.Hull.EnableStructuralIntegrity();
             target.Hull.HullHealthMultiplier = (1f + record.tier * 0.12f) * (record.kind == EncounterKind.ManOfWar ? 1.8f : 1f);
             target.Hull.RestoreVoxelDamage(record.damage);
@@ -378,6 +381,17 @@ namespace Boatships
         public ShipCombatTarget ActorFor(string id) =>
             id != null && actors.TryGetValue(id, out ShipCombatTarget actor) ? actor : null;
 
+        /// <summary>Ships take the vessel class of the region whose waters they first sail in. Records from before regional
+        /// classes keep the sloop if they already carry damage, which only fits the sloop's hull.</summary>
+        private void ChooseVesselClass(EncounterRecord record)
+        {
+            if (record.regionChosen) return;
+            record.regionChosen = true;
+            record.region = world != null && world.HasContinent && (record.damage == null || record.damage.Count == 0)
+                ? BoatshipsRegionalHulls.RegionOfWaters(record.position, world.CellSize)
+                : ContinentRegion.None;
+        }
+
         /// <summary>Spawns an unrecorded AI ship (e.g. the merchant the player works aboard).
         /// The caller owns and destroys it; it is not saved.</summary>
         public ShipCombatTarget SpawnAlly(string name, Vector3 position, float yaw, int tier)
@@ -388,6 +402,8 @@ namespace Boatships
             clone.name = name;
             clone.SetActive(true);
             ShipCombatTarget target = clone.GetComponent<ShipCombatTarget>();
+            ContinentRegion waters = world.HasContinent ? BoatshipsRegionalHulls.RegionOfWaters(position, world.CellSize) : ContinentRegion.None;
+            if (waters != ContinentRegion.None) clone.GetComponent<EnemyShipAI>().ApplyRegionalClass(waters);
             target.Hull.EnableStructuralIntegrity();
             target.Hull.HullHealthMultiplier = 1f + tier * 0.12f;
             target.Hull.ResetHull();

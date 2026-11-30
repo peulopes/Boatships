@@ -84,6 +84,25 @@ namespace Boatships
             new HullHardpoint("upgrade_afterdeck", HullHardpointType.Upgrade, new Vector3(0f, 0.5f, -0.95f))
         };
 
+        /// <summary>A hull style made at runtime (the regional vessel classes), not saved as an asset. Its id is what
+        /// ship saves and encounter records use to find it again.</summary>
+        public static HullDefinition CreateRuntime(string id, string name, int width, int height, int length,
+            float block, float health, List<HullHardpoint> layout)
+        {
+            HullDefinition definition = CreateInstance<HullDefinition>();
+            definition.name = id;
+            definition.hideFlags = HideFlags.DontSave;
+            definition.hullId = id;
+            definition.displayName = name;
+            definition.widthBlocks = Mathf.Max(3, width);
+            definition.heightBlocks = Mathf.Max(2, height);
+            definition.lengthBlocks = Mathf.Max(5, length);
+            definition.blockSize = Mathf.Max(0.05f, block);
+            definition.blockHealth = Mathf.Max(1f, health);
+            definition.hardpoints = layout ?? new List<HullHardpoint>();
+            return definition;
+        }
+
         /// <summary>Predefined curved/tapered volume; can later be replaced with imported voxel layouts.</summary>
         public bool ContainsBlock(int x, int y, int z)
         {
