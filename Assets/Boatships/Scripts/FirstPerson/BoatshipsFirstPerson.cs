@@ -94,6 +94,8 @@ namespace Boatships
         private bool holdNeedsRelease;
         private bool atHelm;
         private float knockedUntil;
+        private float crashShake;
+        private Vector3 lurchVelocityLocal;
         private Action revived;
         private Vector3 crossFrom;
         private float crossStarted = float.NegativeInfinity;
@@ -267,6 +269,7 @@ namespace Boatships
             deckLocal = deck.Constrain(local, local);
             yaw = worldYaw - deck.FrameYaw;
             mounted = null; atHelm = false; hop = 0f; verticalSpeed = 0f; holdProgress = 0f;
+            lurchVelocityLocal = Vector3.zero;
         }
 
         /// <summary>Moves the player on land without restarting the session (respawning at the landing).</summary>
@@ -305,7 +308,7 @@ namespace Boatships
             mode = Mode.None;
             OnFoot = false;
             hop = 0f;
-            atHelm = false; knockedUntil = 0f; revived = null; holdProgress = 0f; HelmInput = Vector2.zero; CombatMode = false;
+            atHelm = false; knockedUntil = 0f; revived = null; crashShake = 0f; lurchVelocityLocal = Vector3.zero; holdProgress = 0f; HelmInput = Vector2.zero; CombatMode = false;
             mounted = null; focused = null; deck = null;
             interactables.Clear();
             exitAction = null;
@@ -371,6 +374,31 @@ namespace Boatships
             if (!Alive) Downed?.Invoke();
         }
 
+        /// <summary>The ship underfoot is struck: the view shakes and the player is flung across the deck along
+        /// <paramref name="worldLurch"/>. A hard crash throws the captain off the wheel or a gun and bruises.</summary>
+        public void Jolt(Vector3 worldLurch, float severity)
+        {
+            if (mode != Mode.Deck || deck == null || !deck.Valid || Crossing || severity <= 0f) return;
+            crashShake = Mathf.Max(crashShake, 0.3f + severity);
+            worldLurch.y = 0f;
+            Vector3 lurchLocal = deck.Frame.InverseTransformDirection(worldLurch.normalized);
+            lurchLocal.y = 0f;
+            lurchVelocityLocal = lurchLocal * ((0.6f + 2.2f * severity) / deck.Scale);
+            if (severity > 0.55f) { atHelm = false; mounted = null; }
+            if (severity <= 0.4f || !Alive || KnockedOut) return;
+            Health = Mathf.Max(0f, Health - MaxHealth * 0.3f * (severity - 0.4f));
+            flashAlpha = Mathf.Max(flashAlpha, 0.35f);
+            if (!Alive) Downed?.Invoke();
+        }
+
+        private void UpdateCrashLurch(float dt)
+        {
+            crashShake = Mathf.Max(0f, crashShake - dt * 2.2f);
+            if (mode != Mode.Deck || deck == null || lurchVelocityLocal.sqrMagnitude < 1e-6f) return;
+            if (!atHelm && mounted == null) deckLocal = deck.Constrain(deckLocal, deckLocal + lurchVelocityLocal * dt);
+            lurchVelocityLocal *= Mathf.Exp(-3f * dt);
+        }
+
         // ───────────────────────────── Frame ─────────────────────────────
 
         private void Update()
@@ -393,6 +421,7 @@ namespace Boatships
             bool input = !blocked && !menu && Time.timeScale > 0f && Alive && !KnockedOut && !Crossing;
             UpdateCursor(input);
             if (mode == Mode.Deck && (deck == null || !deck.Valid)) { End(); return; }
+            UpdateCrashLurch(Time.deltaTime);
 
             OnFoot = true;
             Vector2 move = input ? ReadMove() : Vector2.zero;
@@ -487,7 +516,11 @@ namespace Boatships
                 // Climbing across between ships: an arc from where we were to the other deck.
                 if (crossing < 1f) eye = Vector3.Lerp(crossFrom, eye, Mathf.SmoothStep(0f, 1f, crossing)) + Vector3.up * (Mathf.Sin(crossing * Mathf.PI) * 0.6f);
                 if (KnockedOut) eye += Vector3.down * (EyeHeight * 0.75f);
-                cam.transform.SetPositionAndRotation(eye, Quaternion.Euler(KnockedOut ? -30f : pitch, deck.FrameYaw + yaw, KnockedOut ? 25f : 0f));
+                // A crash rattles the view; the shake fades over a second or so.
+                Vector3 shake = crashShake > 0f ? UnityEngine.Random.insideUnitSphere * (crashShake * 0.06f) : Vector3.zero;
+                float shakeRoll = crashShake > 0f ? UnityEngine.Random.Range(-1f, 1f) * crashShake * 3f : 0f;
+                cam.transform.SetPositionAndRotation(eye + shake,
+                    Quaternion.Euler((KnockedOut ? -30f : pitch) + shake.y * 20f, deck.FrameYaw + yaw, (KnockedOut ? 25f : 0f) + shakeRoll));
             }
             else if (mode == Mode.Ground)
             {

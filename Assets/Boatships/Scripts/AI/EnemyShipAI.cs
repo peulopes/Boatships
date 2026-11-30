@@ -10,8 +10,10 @@ namespace Boatships
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(Rigidbody))]
-    public sealed class EnemyShipAI : MonoBehaviour
+    public sealed class EnemyShipAI : MonoBehaviour, IShipCrashBody
     {
+        private const float CrashRecoveryPerSecond = 0.35f;
+
         public enum EnemyState { Waiting, Pursuing, Broadside, Repositioning, Retreating, Defeated }
 
         [SerializeField] private ShipCombatTarget player;
@@ -53,6 +55,10 @@ namespace Boatships
         private bool patrolEnabled;
         private Vector3 patrolOrigin;
         private float patrolPhase;
+        private Vector3 pendingShove;
+        private Vector3 planarVelocity;
+        /// <summary>After a crash she regains her way over a few seconds (1 = full speed).</summary>
+        private float crashSpeedFactor = 1f;
 
         public void ConfigureEncounter(EncounterKind kind, int tier, Vector3 origin)
         {
@@ -117,6 +123,13 @@ namespace Boatships
         }
 
         public EnemyState State => state;
+        public Vector3 PlanarVelocity => planarVelocity;
+
+        public void Shove(Vector3 worldOffset, float speedKept)
+        {
+            pendingShove += new Vector3(worldOffset.x, 0f, worldOffset.z);
+            crashSpeedFactor = Mathf.Min(crashSpeedFactor, Mathf.Clamp01(speedKept));
+        }
         public float HullFraction => self != null && self.TotalVoxels > 0
             ? (float)self.RemainingVoxels / self.TotalVoxels : 0f;
 
@@ -273,7 +286,10 @@ namespace Boatships
         {
             float yaw = Mathf.MoveTowardsAngle(body.rotation.eulerAngles.y, heading, turnRate * dt);
             Quaternion rotation = Quaternion.Euler(0f, yaw, 0f);
-            Vector3 p = body.position + (rotation * Vector3.forward) * forwardSpeed * dt;
+            crashSpeedFactor = Mathf.MoveTowards(crashSpeedFactor, 1f, CrashRecoveryPerSecond * dt);
+            planarVelocity = (rotation * Vector3.forward) * forwardSpeed * crashSpeedFactor;
+            Vector3 p = body.position + planarVelocity * dt + pendingShove;
+            pendingShove = Vector3.zero;
             float targetY = ocean.SampleHeight(p.x, p.z, Time.fixedTime) + heightAboveWaves;
             p.y = Mathf.Lerp(p.y, targetY, 1f - Mathf.Exp(-6f * dt));
             body.MoveRotation(rotation);

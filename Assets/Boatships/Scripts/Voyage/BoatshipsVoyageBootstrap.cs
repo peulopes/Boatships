@@ -68,10 +68,18 @@ namespace Boatships
                 Object.FindAnyObjectByType<BoatshipsCrewManager>(), flagship.transform);
             travel.BindConquest(conquest);
             // Renown and clan tiers, sea lords, port requests, treasure charts, a kingdom of your own.
-            host.AddComponent<BoatshipsRealm>().Configure(director.World, economy, character, travel, conquest, firstPerson);
+            BoatshipsRealm realm = host.AddComponent<BoatshipsRealm>();
+            realm.Configure(director.World, economy, character, travel, conquest, firstPerson);
             BoatshipsShipBattle shipBattle = host.AddComponent<BoatshipsShipBattle>();
             shipBattle.Configure(firstPerson, director, economy, character, Object.FindAnyObjectByType<BoatshipsCrewManager>(), ocean, travel);
             travel.BindShipBattle(shipBattle);
+            // Coastal exploring in first person: sail in at the wheel, row ashore and walk the island.
+            // Ashore: driftwood, forage, flotsam, castaways, shrines, pirate caches and charted treasure.
+            BoatshipsShoreFinds shoreFinds = host.AddComponent<BoatshipsShoreFinds>();
+            shoreFinds.Configure(director.World, economy, inventory, realm, travel, firstPerson);
+            BoatshipsIslandExpedition expedition = host.AddComponent<BoatshipsIslandExpedition>();
+            expedition.Configure(firstPerson, travel, shoreFinds);
+            travel.BindIslandExpedition(expedition);
             BoatshipsBoarding boarding = Object.FindAnyObjectByType<BoatshipsBoarding>();
             // Own-ship battles are fought on deck (BoatshipsShipBattle: the wheel, hand-loaded guns, full NPC crews);
             // a boarding from the sky view crosses over in first person.

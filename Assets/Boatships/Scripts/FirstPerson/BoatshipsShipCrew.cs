@@ -558,20 +558,10 @@ namespace Boatships
         private void BuildProps()
         {
             float s = 1f / Deck.Scale;
-            HelmLocal = Deck.Nearest(new Vector3(0f, Deck.Top, -Deck.HalfLength * 0.72f));
+            HelmLocal = BoatshipsDeckProps.HelmLocal(Deck);
             BailLocal = Deck.Nearest(new Vector3(0f, Deck.Top, Deck.HalfLength * 0.1f));
 
-            Transform helm = Prop("Ship's Wheel", HelmLocal + Vector3.forward * (0.12f * s), 0f);
-            BoatshipsHumanoid.Part(PrimitiveType.Cube, "Wheel Post", helm, new Vector3(0f, 0.2f, 0f), new Vector3(0.06f, 0.4f, 0.06f), new Color(0.32f, 0.2f, 0.1f));
-            GameObject wheel = BoatshipsHumanoid.Part(PrimitiveType.Cylinder, "Wheel", helm, new Vector3(0f, 0.42f, -0.04f),
-                new Vector3(0.3f, 0.015f, 0.3f), new Color(0.45f, 0.3f, 0.15f));
-            wheel.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            for (int i = 0; i < 4; i++)
-            {
-                GameObject spoke = BoatshipsHumanoid.Part(PrimitiveType.Cube, "Spoke", helm, new Vector3(0f, 0.42f, -0.06f),
-                    new Vector3(0.38f, 0.02f, 0.02f), new Color(0.6f, 0.45f, 0.2f));
-                spoke.transform.localRotation = Quaternion.Euler(0f, 0f, i * 45f);
-            }
+            props.Add(BoatshipsDeckProps.CreateWheel(Deck, HelmLocal));
 
             Transform bucket = Prop("Bailing Bucket", BailLocal + Vector3.right * (0.15f * s), 0f);
             BoatshipsHumanoid.Part(PrimitiveType.Cylinder, "Bucket", bucket, new Vector3(0f, 0.06f, 0f), new Vector3(0.12f, 0.06f, 0.12f), new Color(0.42f, 0.3f, 0.16f));
@@ -590,13 +580,9 @@ namespace Boatships
 
         private Transform Prop(string name, Vector3 local, float yaw)
         {
-            GameObject root = new GameObject(name);
-            root.transform.SetParent(Deck.Frame, false);
-            root.transform.localScale = Vector3.one / Deck.Scale;
-            root.transform.localPosition = local;
-            root.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
-            props.Add(root);
-            return root.transform;
+            Transform root = BoatshipsDeckProps.Prop(Deck, name, local, yaw);
+            props.Add(root.gameObject);
+            return root;
         }
 
         private float RandomRange(float a, float b) => a + (float)random.NextDouble() * (b - a);

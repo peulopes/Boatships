@@ -341,6 +341,8 @@ namespace Boatships
         /// <summary>Sea battles of the player's own ship are fought in first person on deck.</summary>
         public void BindShipBattle(BoatshipsShipBattle battle) => shipBattle = battle;
         private BoatshipsShipBattle shipBattle;
+        public void BindIslandExpedition(BoatshipsIslandExpedition expedition) => islandExpedition = expedition;
+        private BoatshipsIslandExpedition islandExpedition;
 
         public bool FirstPersonActive => fps != null && fps.Active;
 
@@ -378,6 +380,7 @@ namespace Boatships
         private void ExitFirstPerson()
         {
             if (shipBattle != null && shipBattle.Active) shipBattle.End();
+            if (islandExpedition != null && islandExpedition.Active) islandExpedition.End();
             if (crewBattle != null && crewBattle.Active) return;
             if (activeTown != null)
             {
@@ -482,6 +485,10 @@ namespace Boatships
                 else if (!shipBattle.Abandoned && !fps.Active && (flooding == null || !flooding.IsSinking) && ship != null)
                     shipBattle.Begin(ship.GetComponent<ShipCombatTarget>(), movement, weapons, battleIds);
             }
+            // Exploring a coast is done in first person too: at the wheel, then ashore on foot.
+            if (Mode == TravelMode.Island && hasLocalIsland && islandExpedition != null && !islandExpedition.Active &&
+                fps != null && !fps.Active && ship != null)
+                islandExpedition.Begin(ship.GetComponent<ShipCombatTarget>(), movement, localIsland);
             HandleCompanyOrdersKey();
             if (!battleWon && battleIds.Count > 0 && director.RemainingHostiles(battleIds) == 0) WinBattle();
             if (pendingPrizes.Count > 0 && !view.MenuOpen && !OverlayOpen && !FirstPersonActive &&
@@ -836,6 +843,8 @@ namespace Boatships
         // ───────────────────────────── AI parties ─────────────────────────────
 
         private int CampaignTier() => Mathf.Clamp(1 + economy.Campaign.victories / 3, 1, 5);
+        /// <summary>How dangerous the archipelago has grown (1–5), from the captain's victories.</summary>
+        public int CampaignLevel => CampaignTier();
 
         private void MaintainPopulation(bool initial)
         {
@@ -1621,6 +1630,7 @@ namespace Boatships
         private void EnterLocal(TravelMode mode, ArchipelagoWorld.IslandSite site, bool hasSite)
         {
             if (shipBattle != null) { shipBattle.End(); shipBattle.ResetAbandoned(); }
+            if (islandExpedition != null) islandExpedition.End();
             Mode = mode;
             localIsland = site; hasLocalIsland = hasSite;
             battleIds.Clear(); battlePartyId = null; battleWon = false; raidBattle = false; prisonersOffered = false;
@@ -1649,7 +1659,7 @@ namespace Boatships
             if (!Captain) return;
             PlaceShip(Coast(site, state.position, 14f), site.Center);
             EnterLocal(TravelMode.Island, site, true);
-            if (!raid) { Notify("Exploring the coast of " + BoatshipsNames.Island(site) + ". Press M (World Map) to set sail again."); return; }
+            if (!raid) return; // BoatshipsIslandExpedition takes over in first person on the next frame
             int tier = Mathf.Clamp(CampaignTier() + 1, 1, 5);
             var kinds = new List<EncounterKind> { EncounterKind.Raider, EncounterKind.Brig };
             if (tier >= 4) kinds.Add(EncounterKind.Raider);

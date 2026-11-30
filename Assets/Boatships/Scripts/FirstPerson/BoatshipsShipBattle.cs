@@ -11,7 +11,6 @@ namespace Boatships
     public sealed class BoatshipsShipBattle : MonoBehaviour
     {
         private const float KnockOutSeconds = 6f;
-        private const float SailChangePerSecond = 0.6f;
 
         private sealed class Enemy
         {
@@ -31,6 +30,7 @@ namespace Boatships
         private BoatshipsCrewManager crewManager;
         private OceanWaves ocean;
         private BoatshipsTravelController travel;
+        private BoatshipsShipCollisions collisions;
 
         private ShipCombatTarget flagship;
         private ShipArcadeController movement;
@@ -40,8 +40,7 @@ namespace Boatships
         private readonly List<FpsInteractable> holeInteractables = new List<FpsInteractable>();
         private readonly List<ShipFlooding.Breach> breachScratch = new List<ShipFlooding.Breach>();
         private readonly List<BoatshipsCrewManager.BattleSailor> roster = new List<BoatshipsCrewManager.BattleSailor>();
-        private float sail;
-        private float rudder;
+        private readonly BoatshipsHelm helm = new BoatshipsHelm();
         private float startedAt;
         private float sinkingSince = -1f;
         private float nextStatus;
@@ -61,9 +60,16 @@ namespace Boatships
             player = firstPerson; director = encounters; economy = account; character = captain;
             crewManager = deckCrew; ocean = waves; travel = controller;
             player.Downed += OnDowned;
+            collisions = GetComponent<BoatshipsShipCollisions>();
+            if (collisions == null) collisions = gameObject.AddComponent<BoatshipsShipCollisions>();
+            collisions.Crashed += OnCrash;
         }
 
-        private void OnDestroy() { if (player != null) player.Downed -= OnDowned; }
+        private void OnDestroy()
+        {
+            if (player != null) player.Downed -= OnDowned;
+            if (collisions != null) collisions.Crashed -= OnCrash;
+        }
 
         public bool Begin(ShipCombatTarget ownShip, ShipArcadeController shipMovement, WeaponGroupCombat shipWeapons, IList<string> enemyIds)
         {
@@ -78,9 +84,7 @@ namespace Boatships
             Active = true; Abandoned = false;
             BoatshipsAudio.Play2D(Sfx.Bell);
             startedAt = Time.time; sinkingSince = -1f; captures = 0;
-            sail = movement != null ? Mathf.Clamp01(movement.CurrentSpeed / 9f) : 0f;
-            rudder = 0f;
-            if (movement != null) { movement.ExternalControl = true; movement.ExternalThrottle = sail; movement.ExternalRudder = 0f; }
+            helm.Take(movement, 9f);
             if (weapons != null) weapons.enabled = false;
             if (crewManager != null)
             {
@@ -89,6 +93,7 @@ namespace Boatships
                 for (int i = 0; i < roster.Count && i < 6; i++) own.AddSailor(roster[i].Name, roster[i].Duty);
             }
             own.BreachesChanged += RebuildHoleInteractables;
+            if (collisions != null) { collisions.Clear(); collisions.Track(ownShip); }
 
             player.BeginDeck(ownShip.Hull, own.HelmLocal, 0f);
             player.SetExit("Sail away (World Map)", () => travel.LeaveLocal());
@@ -126,11 +131,12 @@ namespace Boatships
             Active = false;
             foreach (Enemy enemy in enemies) DropEnemy(enemy);
             enemies.Clear();
+            if (collisions != null) collisions.Clear();
             if (own != null) { own.BreachesChanged -= RebuildHoleInteractables; Destroy(own); }
             own = null;
             holeInteractables.Clear();
             if (player != null && player.Active) player.End();
-            if (movement != null) { movement.ExternalControl = false; movement.ExternalThrottle = 0f; movement.ExternalRudder = 0f; }
+            helm.Release();
             ShipFlooding flood = flagship != null ? flagship.GetComponent<ShipFlooding>() : null;
             if (weapons != null) weapons.enabled = flood == null || !flood.IsSinking;
             if (crewManager != null) crewManager.AvatarsHidden = false;
@@ -178,12 +184,14 @@ namespace Boatships
             };
             player.AddInteractable(enemy.ReturnLadder);
             enemies.Add(enemy);
+            if (collisions != null) collisions.Track(actor);
         }
 
         private void DropEnemy(Enemy enemy)
         {
             if (enemy.ReturnLadder != null && player != null) player.RemoveInteractable(enemy.ReturnLadder);
             if (own != null && enemy.Crew != null) own.Opponents.Remove(enemy.Crew);
+            if (collisions != null) collisions.Untrack(enemy.Actor);
             if (enemy.AI != null)
             {
                 enemy.AI.CrewGunnery = false;
@@ -278,7 +286,7 @@ namespace Boatships
             if (!Active) return;
             if (flagship == null || own == null || !player.Active) { End(); return; }
             if (weapons != null && weapons.enabled) weapons.enabled = false;
-            Steer();
+            helm.Steer(player, Time.deltaTime);
             UpdateEnemies();
             KeepPlayerAboard();
             ShipFlooding flood = flagship.GetComponent<ShipFlooding>();
@@ -298,22 +306,6 @@ namespace Boatships
                 }
             }
             if (Time.time >= nextStatus) { nextStatus = Time.time + 0.25f; UpdateStatus(); }
-        }
-
-        private void Steer()
-        {
-            if (movement == null) return;
-            if (player.AtHelm)
-            {
-                Vector2 input = player.HelmInput;
-                sail = Mathf.Clamp(sail + input.y * SailChangePerSecond * Time.deltaTime, -0.35f, 1f);
-                rudder = Mathf.MoveTowards(rudder, input.x, 3f * Time.deltaTime);
-            }
-            // Nobody at the wheel: the rudder centres, the sails keep their trim.
-            else rudder = Mathf.MoveTowards(rudder, 0f, 1.5f * Time.deltaTime);
-            movement.ExternalControl = true;
-            movement.ExternalThrottle = sail;
-            movement.ExternalRudder = rudder;
         }
 
         private void UpdateEnemies()
@@ -379,6 +371,54 @@ namespace Boatships
             travel.Notify("You were hauled back aboard your own ship.");
         }
 
+        /// <summary>Hulls met hard: everyone aboard either ship is thrown toward the blow.</summary>
+        private void OnCrash(ShipCrash crash)
+        {
+            if (!Active) return;
+            JoltPeopleAboard(crash.First, crash);
+            JoltPeopleAboard(crash.Second, crash);
+            if (crash.Second == null) { NotifyShoreCrash(crash); return; }
+            if (crash.Involves(flagship) && crash.Severity >= 0.25f) travel.Notify(CrashMessage(crash));
+        }
+
+        private void NotifyShoreCrash(ShipCrash crash)
+        {
+            bool rocks = crash.Shore == ArchipelagoWorld.ShoreObstacle.Rock;
+            if (crash.First == flagship)
+            {
+                if (crash.Severity >= 0.15f) travel.Notify(rocks ? "We've struck the rocks! Check for leaks!" : "We've run aground! Back the sails!");
+                return;
+            }
+            // Watching an enemy pile onto the rocks is worth a shout.
+            Enemy enemy = enemies.Find(e => e.Actor == crash.First);
+            if (enemy != null && crash.Severity >= 0.3f)
+                travel.Notify("The " + enemy.Name + (rocks ? " smashes onto the rocks!" : " runs hard aground!"));
+        }
+
+        private void JoltPeopleAboard(ShipCombatTarget ship, ShipCrash crash)
+        {
+            if (ship == null || ship.Hull == null) return;
+            Vector3 lurch = crash.LurchFor(ship);
+            List<BoatshipsDeckFighter> fighters = BoatshipsDeckFighter.All;
+            for (int i = fighters.Count - 1; i >= 0; i--)
+            {
+                BoatshipsDeckFighter fighter = fighters[i];
+                if (fighter != null && fighter.Deck != null && fighter.Deck.Hull == ship.Hull)
+                    fighter.Jolt(lurch, crash.Point, crash.Severity);
+            }
+            if (player.OnDeck(ship.Hull)) player.Jolt(lurch, crash.Severity);
+        }
+
+        private string CrashMessage(ShipCrash crash)
+        {
+            ShipCombatTarget other = crash.Other(flagship);
+            Enemy enemy = enemies.Find(e => e.Actor == other);
+            string name = enemy != null ? "the " + enemy.Name : "her";
+            if (crash.BowOn(flagship) >= 0.6f && crash.BowOn(other) < 0.6f) return "We ram " + name + "! Timbers splinter.";
+            if (crash.BowOn(other) >= 0.6f && crash.BowOn(flagship) < 0.6f) return "We're rammed by " + name + "! Brace!";
+            return "Hulls crash together! Hold on!";
+        }
+
         private void OnDowned()
         {
             if (!Active) return;
@@ -403,7 +443,7 @@ namespace Boatships
             string enemy = target != null
                 ? "Enemy " + Mathf.RoundToInt(gap) + "m — hull " + Mathf.RoundToInt(Fraction(target.Ship) * 100f) + "%, crew " + target.LivingAboard()
                 : enemies.Count == 0 ? "No enemy afloat" + (captures > 0 ? " — " + captures + " prize(s) taken" : "") : "";
-            string sails = sail <= -0.05f ? "backing" : sail < 0.05f ? "furled" : sail < 0.6f ? "half sail" : "full sail";
+            string sails = helm.SailName;
             player.SetStatus("Hull " + Mathf.RoundToInt(hull * 100f) + "%   Water " + Mathf.RoundToInt(own.Water * 100f / 0.38f) +
                 "%   Leaks " + leaking + (open > leaking ? " (+" + (open - leaking) + " above water)" : "") +
                 "   Planks " + own.PlanksLeft + "   Sails: " + sails +

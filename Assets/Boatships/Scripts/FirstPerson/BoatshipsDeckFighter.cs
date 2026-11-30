@@ -95,6 +95,15 @@ namespace Boatships
         private Vector3 jumpFrom;
         private float jumpProgress;
         private float diedAt;
+        private float staggerUntil;
+        private Vector3 staggerVelocityLocal;
+        private bool throwOverboardAtRail;
+        private bool overboard;
+        private Vector3 overboardVelocity;
+        private float splashHeight;
+        private bool splashed;
+
+        private const float OverboardGravity = 9.8f;
 
         public int Team { get; private set; }
         /// <summary>The ship's crew this sailor works for in a ship battle (null: a pure melee fighter).</summary>
@@ -148,16 +157,82 @@ namespace Boatships
         {
             if (!Alive || amount <= 0f) return;
             Health = Mathf.Max(0f, Health - amount);
-            if (Alive) return;
+            if (!Alive) Fall(cause);
+        }
+
+        private void Fall(Incapacitation cause)
+        {
             FelledBy = cause;
             diedAt = Time.time;
             Died?.Invoke(this);
         }
 
+        /// <summary>The ship is struck: this fighter is flung across the deck along <paramref name="worldLurch"/>.
+        /// A hard crash bruises; standing near the blow, a fighter may be thrown over the rail into the sea.</summary>
+        public void Jolt(Vector3 worldLurch, Vector3 worldImpact, float severity)
+        {
+            if (!Alive || jumping || deck == null || !deck.Valid || severity <= 0f) return;
+            worldLurch.y = 0f;
+            Vector3 lurchLocal = deck.Frame.InverseTransformDirection(worldLurch.normalized);
+            lurchLocal.y = 0f;
+            staggerVelocityLocal = lurchLocal * ((0.8f + 2.6f * severity) / deck.Scale);
+            staggerUntil = Time.time + 0.35f + 1.1f * severity;
+            nextAttack = Mathf.Max(nextAttack, staggerUntil + 0.2f);
+            float distanceToBlow = Vector3.Distance(Flat(transform.position), Flat(worldImpact));
+            float nearness = Mathf.Clamp01(1f - distanceToBlow / 2.5f);
+            float overboardChance = Mathf.Clamp01((severity - 0.35f) * 1.2f) * nearness;
+            throwOverboardAtRail = UnityEngine.Random.value < overboardChance;
+            if (severity > 0.3f) TakeHit(MaxHealth * 0.25f * severity * UnityEngine.Random.Range(0.5f, 1.2f));
+        }
+
+        private static Vector3 Flat(Vector3 v) => new Vector3(v.x, 0f, v.z);
+
+        /// <summary>Slides with the lurch; one fated to go overboard does so on reaching the rail.</summary>
+        private void Stagger(float dt)
+        {
+            Vector3 wanted = local + staggerVelocityLocal * dt;
+            Vector3 reached = deck.Constrain(local, wanted);
+            bool stoppedByRail = (reached - wanted).sqrMagnitude > 1e-6f;
+            local = reached;
+            staggerVelocityLocal *= Mathf.Exp(-2.5f * dt);
+            if (stoppedByRail && throwOverboardAtRail) GoOverboard();
+        }
+
+        private void GoOverboard()
+        {
+            throwOverboardAtRail = false;
+            overboard = true;
+            Vector3 lurchWorld = deck.Frame.TransformDirection(staggerVelocityLocal) * deck.Scale;
+            overboardVelocity = Flat(lurchWorld).normalized * 2.5f + Vector3.up * 2.2f;
+            splashHeight = deck.Frame.position.y - 0.7f;
+            transform.SetParent(null, true);
+            Health = 0f;
+            Fall(Incapacitation.Sinking);
+        }
+
+        /// <summary>Tumbling through the air, splashing down and slipping under.</summary>
+        private void UpdateOverboard(float dt)
+        {
+            if (!splashed)
+            {
+                overboardVelocity += Vector3.down * OverboardGravity * dt;
+                transform.position += overboardVelocity * dt;
+                transform.Rotate(Vector3.right, 260f * dt, Space.Self);
+                if (transform.position.y > splashHeight) return;
+                splashed = true;
+                diedAt = Time.time;
+                BoatshipsAudio.Play(Sfx.Splash, transform.position, 0.8f);
+                return;
+            }
+            transform.position += Vector3.down * 0.6f * dt;
+            if (Time.time - diedAt > 2f) Destroy(gameObject);
+        }
+
         private void Update()
         {
-            if (deck == null || !deck.Valid) { Destroy(gameObject); return; }
             float dt = Time.deltaTime;
+            if (overboard) { if (dt > 0f) UpdateOverboard(dt); return; }
+            if (deck == null || !deck.Valid) { Destroy(gameObject); return; }
             if (dt <= 0f) return;
             if (!Alive)
             {
@@ -174,6 +249,17 @@ namespace Boatships
                 if (jumpProgress >= 1f) { jumping = false; transform.localPosition = local; }
                 return;
             }
+            if (Time.time < staggerUntil)
+            {
+                Stagger(dt);
+                if (overboard) return;
+                transform.localPosition = local;
+                // Arms out, leaning with the lurch.
+                Vector3 lean = Quaternion.Euler(0f, -yaw, 0f) * staggerVelocityLocal * deck.Scale;
+                transform.localRotation = Quaternion.Euler(Mathf.Clamp(lean.z * 12f, -25f, 25f), yaw, Mathf.Clamp(-lean.x * 12f, -25f, 25f));
+                return;
+            }
+            throwOverboardAtRail = false;
             bool hasTarget = FindTarget(out Vector3 targetLocal, out BoatshipsDeckFighter enemy, out bool targetIsPlayer);
             Vector3 toTarget = targetLocal - local;
             toTarget.y = 0f;

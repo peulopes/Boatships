@@ -622,8 +622,14 @@ namespace Boatships
             Save();
         }
 
-        private void Dig(ArchipelagoWorld.IslandSite site, Action back)
+        /// <summary>Whether the captain holds a treasure chart whose X lies on this island.</summary>
+        public bool HasChart(Vector2Int cell) => Ready && state.maps.Contains(cell);
+
+        /// <summary>Digs up the charted treasure on an island (from the island menu, or on foot ashore).
+        /// Returns what was found, or null without a chart for it.</summary>
+        public string DigTreasure(ArchipelagoWorld.IslandSite site)
         {
+            if (!HasChart(site.Cell)) return null;
             state.maps.Remove(site.Cell);
             state.dug.Add(site.Cell);
             state.treasuresFound++;
@@ -635,9 +641,15 @@ namespace Boatships
             AddRenown(8);
             Save();
             ItemDef found = BoatshipsItems.Get(item);
+            return gold + " gold" + (found != null ? " and a " + found.Name.ToLowerInvariant() : "") + ". +8 renown.";
+        }
+
+        private void Dig(ArchipelagoWorld.IslandSite site, Action back)
+        {
+            string loot = DigTreasure(site);
+            if (loot == null) { back?.Invoke(); return; }
             view().ShowMenu("Buried treasure!",
-                "Your crew digs where the chart's X falls. Six feet down, a spade rings on iron: a sea chest, rotten at the corners.\n\n" +
-                gold + " gold" + (found != null ? " and a " + found.Name.ToLowerInvariant() : "") + ". +8 renown.",
+                "Your crew digs where the chart's X falls. Six feet down, a spade rings on iron: a sea chest, rotten at the corners.\n\n" + loot,
                 new List<MapMenuOption> { new MapMenuOption("Back", back) });
         }
 

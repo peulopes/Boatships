@@ -8,7 +8,7 @@ namespace Boatships
     /// deliberate: proper collisions and physics-based sinking come later.
     /// </summary>
     [RequireComponent(typeof(Rigidbody))]
-    public sealed class ShipArcadeController : MonoBehaviour
+    public sealed class ShipArcadeController : MonoBehaviour, IShipCrashBody
     {
         [SerializeField] private OceanWaves ocean;
         [SerializeField] private VirtualJoystick moveJoystick;
@@ -29,6 +29,7 @@ namespace Boatships
 
         private Rigidbody body;
         private float currentSpeed;
+        private Vector3 pendingShove;
 
         // Optional M13 crew modifiers; defaults preserve baseline arcade controls.
         public float CrewSpeedMultiplier { get; set; } = 1f;
@@ -45,6 +46,19 @@ namespace Boatships
         public float ExternalThrottle { get; set; }
         public float ExternalRudder { get; set; }
         public float CurrentSpeed => currentSpeed;
+        public Vector3 PlanarVelocity => FlatDirection(transform.forward) * currentSpeed;
+
+        public void Shove(Vector3 worldOffset, float speedKept)
+        {
+            pendingShove += new Vector3(worldOffset.x, 0f, worldOffset.z);
+            currentSpeed *= Mathf.Clamp01(speedKept);
+        }
+
+        private static Vector3 FlatDirection(Vector3 direction)
+        {
+            direction.y = 0f;
+            return direction.sqrMagnitude > 1e-6f ? direction.normalized : Vector3.forward;
+        }
 
         public OceanWaves Ocean { set => ocean = value; }
         public VirtualJoystick Joystick { set => moveJoystick = value; }
@@ -100,7 +114,8 @@ namespace Boatships
             Quaternion yaw = body.rotation * Quaternion.Euler(
                 0f, input.x * turningSpeedDeg * Mathf.Clamp(CrewTurnMultiplier, 0.5f, 1.5f) * Time.fixedDeltaTime, 0f);
 
-            Vector3 next = body.position + (yaw * Vector3.forward) * currentSpeed * Time.fixedDeltaTime;
+            Vector3 next = body.position + (yaw * Vector3.forward) * currentSpeed * Time.fixedDeltaTime + pendingShove;
+            pendingShove = Vector3.zero;
             float waterHeight = ocean != null ? ocean.SampleHeight(next.x, next.z, Time.fixedTime) : 0f;
             float follow = 1f - Mathf.Exp(-waterFollowSpeed * Time.fixedDeltaTime);
             next.y = Mathf.Lerp(body.position.y, waterHeight + floatOffset - HullDraft, follow);

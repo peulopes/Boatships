@@ -12,8 +12,16 @@ namespace Boatships
     [RequireComponent(typeof(MeshFilter), typeof(MeshRenderer))]
     public sealed class ProceduralIslandChunk : MonoBehaviour
     {
+        /// <summary>How far beyond the coastline ships keep to (before their clearance) sea stacks may stand, in metres.</summary>
+        private const float SeaStackMinOffshore = 5f;
+        private const float SeaStackMaxOffshore = 12f;
+
         private Mesh terrainMesh;
         private Mesh treeCrownMesh;
+        private readonly List<ArchipelagoWorld.SeaRock> seaRocks = new List<ArchipelagoWorld.SeaRock>();
+
+        /// <summary>The sea stacks off this island, in world space, for ships to crash into.</summary>
+        public IReadOnlyList<ArchipelagoWorld.SeaRock> SeaRocks => seaRocks;
         // Shared by every island: tinted biome materials and the canopy mesh used to be created per island
         // each time it streamed in.
         private static readonly Dictionary<long, Material> biomeMaterials = new Dictionary<long, Material>();
@@ -581,7 +589,8 @@ namespace Boatships
             }
         }
 
-        /// <summary>Tall rock pillars standing in the water just off the coast (inside the ship exclusion circle).</summary>
+        /// <summary>Tall rock pillars standing in open water off the coast, beyond the coastline ships keep to,
+        /// so a careless helmsman can wreck his ship on them (<see cref="SeaRocks"/>).</summary>
         private void AddSeaStacks(ArchipelagoWorld.IslandSite site, int seed, System.Random random, Material rock)
         {
             int count = random.Next(2, 5);
@@ -590,7 +599,8 @@ namespace Boatships
                 for (int attempt = 0; attempt < 10; attempt++)
                 {
                     float angle = (float)random.NextDouble() * Mathf.PI * 2f;
-                    float distance = site.Radius * Mathf.Lerp(0.5f, 0.72f, (float)random.NextDouble());
+                    float distance = site.Radius * ArchipelagoWorld.ShoreRadiusFactor +
+                        Mathf.Lerp(SeaStackMinOffshore, SeaStackMaxOffshore, (float)random.NextDouble());
                     float x = Mathf.Sin(angle) * distance, z = Mathf.Cos(angle) * distance;
                     if (Height(site, seed, x, z) > -0.6f) continue;
                     if (site.Kind == IslandKind.PortSite &&
@@ -615,6 +625,8 @@ namespace Boatships
                         block.GetComponent<MeshRenderer>().sharedMaterial = rock;
                         y += tierHeight * 0.92f;
                     }
+                    Vector3 world = stack.position;
+                    seaRocks.Add(new ArchipelagoWorld.SeaRock { Center = new Vector2(world.x, world.z), Radius = width * 0.5f });
                     break;
                 }
             }

@@ -24,6 +24,19 @@ namespace Boatships
             public IslandBiome Biome;
         }
 
+        /// <summary>A rock standing in open water off an island's coast, seen from above.</summary>
+        public struct SeaRock
+        {
+            public Vector2 Center;
+            public float Radius;
+        }
+
+        /// <summary>What a ship was kept from sailing into.</summary>
+        public enum ShoreObstacle { None, Coast, Rock }
+
+        /// <summary>Ships keep out of a circle this fraction of an island's radius (plus their clearance): its coastline.</summary>
+        public const float ShoreRadiusFactor = 0.78f;
+
         [Header("World (fixed number of cells)")]
         [SerializeField] private int seed = 847291;
         [SerializeField, Range(4, 16)] private int cellsPerAxis = 8;
@@ -49,6 +62,8 @@ namespace Boatships
         // Flat cell → island lookup for shore checks (much cheaper than hashing nine Vector2Int keys).
         private IslandSite[] siteGrid = new IslandSite[0];
         private bool[] siteGridUsed = new bool[0];
+        // Sea rocks per island, same layout as siteGrid; filled when the island is first built.
+        private SeaRock[][] siteRocks = new SeaRock[0][];
         private int gridLower;
         // Islands that left the streaming area stay built but hidden for a while, so sailing back and forth
         // over a cell edge does not rebuild their terrain, collider and harbour town every time.
@@ -177,6 +192,7 @@ namespace Boatships
             gridLower = lower;
             siteGrid = new IslandSite[cellsPerAxis * cellsPerAxis];
             siteGridUsed = new bool[siteGrid.Length];
+            siteRocks = new SeaRock[siteGrid.Length][];
             foreach (IslandSite site in sites.Values)
             {
                 int index = (site.Cell.y - lower) * cellsPerAxis + (site.Cell.x - lower);
@@ -266,6 +282,7 @@ namespace Boatships
             ProceduralIslandChunk chunk = go.AddComponent<ProceduralIslandChunk>();
             chunk.Build(island, terrainResolution, seed, sand, grass, rock,
                 bark, leaves, stone, portMarker, pirateMarker, treasureMarker);
+            RecordSeaRocks(c, chunk.SeaRocks);
             if (suspended) go.SetActive(false);
             activeChunks.Add(c, go);
         }
@@ -306,9 +323,28 @@ namespace Boatships
             return found;
         }
 
-        /// <summary>Used only as a lightweight shore-avoidance approximation for kinematic ships.</summary>
-        public Vector3 KeepOnWater(Vector3 position, float clearance)
+        /// <summary>Rocks depend on the island's detail generation, so they are known once its chunk has been built
+        /// (always the case near the player, where ships sail in the 3D view).</summary>
+        private void RecordSeaRocks(Vector2Int cell, IReadOnlyList<SeaRock> rocks)
         {
+            int index = (cell.y - gridLower) * cellsPerAxis + (cell.x - gridLower);
+            if (index < 0 || index >= siteRocks.Length) return;
+            var copy = new SeaRock[rocks.Count];
+            for (int i = 0; i < copy.Length; i++) copy[i] = rocks[i];
+            siteRocks[index] = copy;
+        }
+
+        /// <summary>Used only as a lightweight shore-avoidance approximation for kinematic ships.
+        /// Map parties and placements use this; it ignores sea rocks.</summary>
+        public Vector3 KeepOnWater(Vector3 position, float clearance) => Constrain(position, clearance, false, out _);
+
+        /// <summary>Keeps a sailing ship off the coasts and off the sea rocks, and reports what it was kept from.</summary>
+        public Vector3 KeepShipOnWater(Vector3 position, float clearance, out ShoreObstacle struck) =>
+            Constrain(position, clearance, true, out struck);
+
+        private Vector3 Constrain(Vector3 position, float clearance, bool rocks, out ShoreObstacle struck)
+        {
+            struck = ShoreObstacle.None;
             float edge = HalfExtent - clearance;
             position.x = Mathf.Clamp(position.x, -edge, edge);
             position.z = Mathf.Clamp(position.z, -edge, edge);
@@ -326,23 +362,41 @@ namespace Boatships
                     {
                         if (x < 0 || x >= cellsPerAxis) continue;
                         int index = z * cellsPerAxis + x;
-                        if (index < siteGridUsed.Length && siteGridUsed[index]) p = PushOut(p, siteGrid[index], clearance);
+                        if (index >= siteGridUsed.Length || !siteGridUsed[index]) continue;
+                        Vector2 before = p;
+                        p = PushOut(p, siteGrid[index], clearance);
+                        if (p != before) struck = ShoreObstacle.Coast;
+                        if (!rocks || siteRocks[index] == null) continue;
+                        foreach (SeaRock rock in siteRocks[index])
+                        {
+                            before = p;
+                            p = PushOutOfCircle(p, rock.Center, rock.Radius + clearance);
+                            if (p != before) struck = ShoreObstacle.Rock;
+                        }
                     }
                 }
             }
-            else foreach (IslandSite island in sites.Values) p = PushOut(p, island, clearance);
+            else foreach (IslandSite island in sites.Values)
+            {
+                Vector2 before = p;
+                p = PushOut(p, island, clearance);
+                if (p != before) struck = ShoreObstacle.Coast;
+            }
             position.x = Mathf.Clamp(p.x, -edge, edge);
             position.z = Mathf.Clamp(p.y, -edge, edge);
             return position;
         }
 
-        private static Vector2 PushOut(Vector2 p, IslandSite island, float clearance)
+        private static Vector2 PushOut(Vector2 p, IslandSite island, float clearance) =>
+            PushOutOfCircle(p, island.Center, island.Radius * ShoreRadiusFactor + clearance);
+
+        /// <summary>Moves a point inside a circle straight out to its edge; points outside are returned unchanged.</summary>
+        public static Vector2 PushOutOfCircle(Vector2 p, Vector2 center, float radius)
         {
-            Vector2 difference = p - island.Center;
-            float radius = island.Radius * 0.78f + clearance;
+            Vector2 difference = p - center;
             if (difference.sqrMagnitude >= radius * radius) return p;
             Vector2 direction = difference.sqrMagnitude < 0.0001f ? Vector2.down : difference.normalized;
-            return island.Center + direction * radius;
+            return center + direction * radius;
         }
 
         private Vector2Int PositionToCell(Vector3 worldPosition)

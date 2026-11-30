@@ -540,6 +540,35 @@ namespace Boatships
             return false;
         }
 
+        /// <summary>Stows supplies found ashore (driftwood, forage). The caller checks the hold has room.</summary>
+        public bool TryAddSupplies(int wood, int rations)
+        {
+            if (!CanCheckpoint || wood < 0 || rations < 0) return false;
+            state.wood += wood; state.rations += rations;
+            if (Save()) return true;
+            state.wood -= wood; state.rations -= rations;
+            return false;
+        }
+
+        /// <summary>Takes a castaway found ashore into the crew, free of a hiring fee. Each <paramref name="key"/> joins once.</summary>
+        public bool TryAddCastaway(string key, string name, string role, int skill)
+        {
+            if (!CanCheckpoint || string.IsNullOrEmpty(key)) return false;
+            if (IsRecruited(key)) { LastMessage = name + " is already in your crew."; return false; }
+            if (state.crew.Count >= CrewLimit)
+            {
+                LastMessage = "Crew roster is full (" + CrewLimit + "). Gain renown to lead more men.";
+                return false;
+            }
+            var member = new CrewMember { offerKey = key, displayName = name, role = role, skill = skill, wage = 3 + skill / 15 };
+            state.crew.Add(member);
+            state.recruitedOfferKeys.Add(key);
+            if (Save()) { LastMessage = name + " joined as " + role + "."; return true; }
+            state.crew.Remove(member);
+            state.recruitedOfferKeys.Remove(key);
+            return false;
+        }
+
         /// <summary>Daily ship upkeep. Returns false (and empties the stores) when there is not enough food.</summary>
         public bool ConsumeRations(int amount)
         {
