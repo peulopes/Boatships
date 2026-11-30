@@ -21,11 +21,12 @@ These choices beat the generic examples in the linked documents.
 | Domain reload on Enter Play Mode | Off (Enter Play Mode Options enabled with domain reload disabled). Static resets must work |
 | Protected folders | `Packages/`, `Assets/TutorialInfo/` (Unity template). Wrap, do not edit |
 | Generated content | Prototype scenes and prefabs are built by the builders in `Assets/Boatships/Editor/`. Change the builder and rerun it; do not patch the output |
-| Test command | With the Editor closed: `<Unity> -batchmode -projectPath . -runTests -testPlatform EditMode -testResults TestResults/editmode.xml` (no `-quit`). Tests live in `Assets/Boatships/Tests/EditMode` (`Boatships.Tests.EditMode`) |
+| Unity CLI | Official `unity-cli` skill (Claude Code plugin `unity@claude-plugins-official`, installed with `unity setup claude`). Find a command with `unity commands --grep <term>` before guessing |
+| Test command | `unity test . --mode EditMode --output TestResults/editmode.xml --timeout 600`. Exit code 0 = all passed, 8 = some failed, anything else = no verdict (compile error, timeout). Tests live in `Assets/Boatships/Tests/EditMode` (`Boatships.Tests.EditMode`) |
 | Assemblies | `Boatships.Runtime` (`Assets/Boatships/Scripts`), `Boatships.Editor` (`Assets/Boatships/Editor`). New runtime code goes in `Scripts/`; tests reference `Boatships.Runtime` |
-| Compile check | _Not set up yet_ |
+| Compile check | `unity status` shows the Editor as `ready`, and `unity pipeline list` works. If the Editor is in Safe Mode, scripts have compile errors |
 | Player compile check | None yet |
-| Console | _Not set up yet_ |
+| Console | `unity command get_console_logs --format json`, filtered with `jq` (not yet confirmed on this machine; check with `unity commands --grep console`) |
 | Visual check | Ask a human |
 
 ## Unity safety
