@@ -1,0 +1,22 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [{ "type": "command", "command": ".claude/hooks/block-unity-yaml.sh" }]
+      }
+    ]
+  },
+  "permissions": {
+    "deny": [
+      "Read(/Library/**)",
+      "Read(/Temp/**)",
+      "Read(/Logs/**)",
+      "Read(/obj/**)",
+      "Read(/UserSettings/**)"
+    ],
+    "allow": [
+      "Bash(unity commands *)"
+    ]
+  }
+}
