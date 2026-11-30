@@ -1,4 +1,7 @@
 ﻿<Solution>
+  <Project Path="Boatships.Runtime.csproj" />
+  <Project Path="Boatships.Editor.csproj" />
   <Project Path="Assembly-CSharp.csproj" />
+  <Project Path="Boatships.Tests.EditMode.csproj" />
   <Project Path="Assembly-CSharp-Editor.csproj" />
 </Solution>
