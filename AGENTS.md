@@ -26,7 +26,7 @@ These choices beat the generic examples in the linked documents.
 | Assemblies | `Boatships.Runtime` (`Assets/Boatships/Scripts`), `Boatships.Editor` (`Assets/Boatships/Editor`). New runtime code goes in `Scripts/`; tests reference `Boatships.Runtime` |
 | Compile check | `unity status` shows the Editor as `ready`, and `unity pipeline list` works. If the Editor is in Safe Mode, scripts have compile errors |
 | Player compile check | None yet |
-| Console | `unity command get_console_logs --format json`, filtered with `jq` (not yet confirmed on this machine; check with `unity commands --grep console`) |
+| Console | `unity command get_console_logs --format json`, filtered with `jq` (confirmed 2026-11-30) |
 | Visual check | Ask a human |
 
 ## Unity safety
