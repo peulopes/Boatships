@@ -26,6 +26,7 @@ namespace Boatships
         private const int TextureSize = 512;
 
         private BoatshipsTravelController travel;
+        private float nextLocalHud;
         private ArchipelagoWorld world;
         private BoatshipsCampaignHUD hud;
         private Canvas mapCanvas;
@@ -186,6 +187,7 @@ namespace Boatships
             screenLayout.childForceExpandWidth = screenLayout.childForceExpandHeight = true;
             BoatshipsUI.Button("Center  [Home]", screens, () => follow = true, 56f, 17);
             BoatshipsUI.Button("Character  [C]", screens, () => travel.CharacterSheet(null), 56f, 17);
+            BoatshipsUI.Button("Clan  [K]", screens, () => { if (BoatshipsRealm.Instance != null) BoatshipsRealm.Instance.ClanMenu(null); }, 56f, 17);
             BoatshipsUI.Button("Contracts  [J]", screens, () => { if (hud != null) hud.OpenCampaignPage(BoatshipsCampaignHUD.ContractsPage); }, 56f, 17);
             BoatshipsUI.Button("Menu  [Esc]", screens, () => { if (hud != null) hud.OpenCampaignPage(BoatshipsCampaignHUD.SettingsPage); }, 56f, 17);
         }
@@ -281,6 +283,11 @@ namespace Boatships
 
         // ───────────────────────────── Menus ─────────────────────────────
 
+        /// <summary>Colour of a port's map marker when it is not the default (e.g. the player owns it).</summary>
+        public static Func<Vector2Int, Color?> PortColorOverride;
+        /// <summary>Redraws the island markers (after a port changes hands).</summary>
+        public void RefreshIslandMarkers() => markerDiscoveries = -1;
+
         public void ShowMenu(string title, string body, List<MapMenuOption> options)
         {
             ClearSelection();
@@ -290,11 +297,13 @@ namespace Boatships
             foreach (MapMenuOption option in options)
             {
                 MapMenuOption chosen = option;
+                // Long lists (markets, inventories) use compact rows so the card still fits the screen.
+                bool compact = options.Count > 7;
                 Button button = BoatshipsUI.Button(option.Label, menuOptions, () =>
                 {
                     menuRoot.SetActive(false);
                     chosen.Action?.Invoke();
-                }, 62f, 22);
+                }, compact ? 42f : 62f, compact ? 19 : 22);
                 button.interactable = option.Enabled;
             }
             menuRoot.SetActive(true);
@@ -312,7 +321,12 @@ namespace Boatships
             localCanvas.enabled = !onMap && !blocked && travel.Live && !travel.FirstPersonActive;
             menuCanvas.enabled = !blocked;
             HandleHotkeys(onMap, blocked);
-            if (!onMap) { UpdateLocalHud(); return; }
+            if (!onMap)
+            {
+                // Text-only readout: a few refreshes a second is plenty and avoids per-frame string building.
+                if (Time.unscaledTime >= nextLocalHud) { nextLocalHud = Time.unscaledTime + 0.1f; UpdateLocalHud(); }
+                return;
+            }
             if (blocked) return;
             if (textureSeed != world.Seed && world.IslandCount > 0) GenerateTerrain();
             if (textureSeed != world.Seed) return;
@@ -326,6 +340,7 @@ namespace Boatships
             Keyboard keyboard = Keyboard.current;
             if (keyboard == null || blocked || MenuOpen || !travel.Live || BoatshipsDebugMenu.IsOpen || BoatshipsUI.Typing) return;
             if (keyboard.cKey.wasPressedThisFrame) { travel.CharacterSheet(null); return; }
+            if (keyboard.kKey.wasPressedThisFrame && BoatshipsRealm.Instance != null) { BoatshipsRealm.Instance.ClanMenu(null); return; }
             if (onMap)
             {
                 if (keyboard.spaceKey.wasPressedThisFrame) travel.Paused = !travel.Paused;
@@ -506,15 +521,19 @@ namespace Boatships
                 PartyMarker marker = partyMarkers[used++];
                 marker.Root.gameObject.SetActive(true);
                 marker.Root.anchoredPosition = WorldToMap(party.position);
-                marker.Root.localScale = Vector3.one * inverse;
+                // A sea lord's fleet is drawn larger and always named, so it can be hunted (or avoided).
+                bool lord = !string.IsNullOrEmpty(party.lordId);
+                bool named = lord || !string.IsNullOrEmpty(party.questId);
+                marker.Root.localScale = Vector3.one * inverse * (lord ? 1.6f : 1f);
                 marker.Icon.rectTransform.localRotation =
                     Quaternion.Euler(0f, 0f, -Mathf.Atan2(party.heading.x, party.heading.y) * Mathf.Rad2Deg);
                 marker.Icon.color = party.faction == MapFaction.Merchant ? new Color(0.95f, 0.88f, 0.62f) :
                     party.faction == MapFaction.Navy ? new Color(0.35f, 0.55f, 1f) : new Color(0.9f, 0.18f, 0.16f);
-                bool label = zoom > 2.2f || party.chasing || party.id == selectedParty;
+                bool label = zoom > 2.2f || party.chasing || party.id == selectedParty || named;
                 marker.Label.gameObject.SetActive(label);
+                string title = named && !string.IsNullOrEmpty(party.captain) ? party.captain : party.name;
                 if (label) marker.Label.text = party.employer ? party.name + " (your ship)" :
-                    party.chasing ? party.name + " — hunting you!" : party.name;
+                    party.chasing ? title + " — hunting you!" : title;
             }
             for (int i = used; i < partyMarkers.Count; i++) partyMarkers[i].Root.gameObject.SetActive(false);
             if (travel.OnJob) player.gameObject.SetActive(false);
@@ -558,6 +577,9 @@ namespace Boatships
                     {
                         Color color = site.Kind == IslandKind.PortSite ? new Color(1f, 0.8f, 0.25f) :
                             site.Kind == IslandKind.PirateBaseSite ? new Color(0.9f, 0.15f, 0.12f) : new Color(1f, 1f, 0.55f);
+                        // Conquered ports fly the player's colours on the map.
+                        Color? owner = PortColorOverride != null ? PortColorOverride(site.Cell) : null;
+                        if (owner.HasValue) color = owner.Value;
                         Image icon = MarkerImage("Icon", root, null, color);
                         icon.rectTransform.sizeDelta = new Vector2(16f, 16f);
                         icon.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);

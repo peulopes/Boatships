@@ -60,7 +60,21 @@ namespace Boatships
             BoatshipsCrewBattle crewBattle = host.AddComponent<BoatshipsCrewBattle>();
             crewBattle.Configure(director, firstPerson, character, ocean);
             travel.BindFirstPerson(firstPerson, town, crewBattle);
+            BoatshipsInventory inventory = host.AddComponent<BoatshipsInventory>();
+            inventory.Configure(director.World, economy, character, travel, view, firstPerson, flagship.transform);
+            travel.BindInventory(inventory);
+            BoatshipsConquest conquest = host.AddComponent<BoatshipsConquest>();
+            conquest.Configure(director.World, economy, character, travel, view, firstPerson,
+                Object.FindAnyObjectByType<BoatshipsCrewManager>(), flagship.transform);
+            travel.BindConquest(conquest);
+            // Renown and clan tiers, sea lords, port requests, treasure charts, a kingdom of your own.
+            host.AddComponent<BoatshipsRealm>().Configure(director.World, economy, character, travel, conquest, firstPerson);
+            BoatshipsShipBattle shipBattle = host.AddComponent<BoatshipsShipBattle>();
+            shipBattle.Configure(firstPerson, director, economy, character, Object.FindAnyObjectByType<BoatshipsCrewManager>(), ocean, travel);
+            travel.BindShipBattle(shipBattle);
             BoatshipsBoarding boarding = Object.FindAnyObjectByType<BoatshipsBoarding>();
+            // Own-ship battles are fought on deck (BoatshipsShipBattle: the wheel, hand-loaded guns, full NPC crews);
+            // a boarding from the sky view crosses over in first person.
             if (boarding != null)
                 host.AddComponent<BoatshipsBoardingFirstPerson>().Configure(boarding, firstPerson, travel, flagship.transform);
 
