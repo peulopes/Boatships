@@ -75,6 +75,30 @@ namespace Boatships.Editor
         private static void Check(bool condition, string message)
         { if (!condition) throw new InvalidOperationException(message); }
 
+        /// <summary>Buys silk at the port and sells it straight back: gold and hold must agree with the quotes, the
+        /// round trip must lose money, and the sale must lower what the port pays for the next lot.</summary>
+        private static void CheckCargoTrade(PortEconomy economy, ArchipelagoWorld.IslandSite port)
+        {
+            BoatshipsInventory inventory = Object.FindAnyObjectByType<BoatshipsInventory>();
+            Check(inventory != null && inventory.Ready, "The cargo hold was not ready at the starting port.");
+            ItemDef silk = BoatshipsItems.Get("silk");
+            float edge = inventory.TradeEdge;
+            int count = Mathf.Min(3, BoatshipsTradeMarket.MostAffordable(inventory.StallAt(port, silk), economy.Gold, inventory.Free, edge));
+            Check(count > 0, "Could not afford any silk to test the market.");
+            int gold = economy.Gold, held = inventory.CargoCount("silk");
+            int quote = BoatshipsTradeMarket.QuoteBuy(inventory.StallAt(port, silk), count, edge);
+            Check(inventory.TryBuyCargo(port, "silk", count, out int paid) && paid == quote && economy.Gold == gold - paid &&
+                inventory.CargoCount("silk") == held + count, "Buying cargo did not charge the quoted price or fill the hold.");
+            MarketStall beforeSale = inventory.StallAt(port, silk);
+            Check(inventory.TrySellCargo(port, "silk", count, out int earned, out int profit) && economy.Gold == gold - paid + earned &&
+                inventory.CargoCount("silk") == held, "Selling cargo did not pay out or empty the hold.");
+            Check(earned < paid && (held > 0 || profit == earned - paid), "Buying and selling straight back at one port made a profit.");
+            MarketStall afterSale = inventory.StallAt(port, silk);
+            Check(afterSale.Pressure < beforeSale.Pressure &&
+                BoatshipsTradeMarket.UnitSellPrice(afterSale, 0, edge) <= BoatshipsTradeMarket.UnitSellPrice(beforeSale, 0, edge),
+                "Selling silk did not lower what the port pays for it.");
+        }
+
         private static async void Run()
         {
             Application.logMessageReceived += ObserveLog;
@@ -147,6 +171,7 @@ namespace Boatships.Editor
                 }
                 Check(built, "Could not build an adjacent hull cell.");
                 Check(economy.Recruit(docking.DockedPort, 0), "Could not recruit a sailor.");
+                CheckCargoTrade(economy, docking.DockedPort);
                 journal.ContractAction();
                 Check(economy.Campaign.contractAccepted, "Could not accept a campaign contract.");
                 await Task.Delay(1500);
@@ -222,7 +247,7 @@ namespace Boatships.Editor
                 Check(survivors.Count > 0, "Overboard crew did not remain at sea after flagship recovery.");
                 Check(saves.SaveCheckpoint(), "Could not save the recovered flagship and survivors together.");
                 Check(string.IsNullOrEmpty(runtimeError), "Runtime error: " + runtimeError);
-                File.WriteAllText("Library/boatships-play-validation-passed.txt", "Upgrade, construction, recruiting, Fighter duty, contracts, encounters, boarding, capture, cargo deduplication, unified checkpoints, flagship recovery and survivor persistence passed.");
+                File.WriteAllText("Library/boatships-play-validation-passed.txt", "Upgrade, construction, recruiting, cargo trading, Fighter duty, contracts, encounters, boarding, capture, cargo deduplication, unified checkpoints, flagship recovery and survivor persistence passed.");
                 Debug.Log("BOATSHIPS_PLAY_VALIDATION_PASSED");
                 SessionState.SetBool(RunningKey, false);
                 EditorApplication.Exit(0);

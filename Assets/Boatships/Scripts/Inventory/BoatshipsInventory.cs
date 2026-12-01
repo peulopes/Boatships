@@ -9,7 +9,10 @@ namespace Boatships
     [Serializable]
     public sealed class InventoryState
     {
-        public int version = 1;
+        /// <summary>2 added market memory (<see cref="market"/>) and the price paid for cargo.</summary>
+        public const int CurrentVersion = 2;
+
+        public int version = CurrentVersion;
         public string weapon = BoatshipsItems.StarterWeapon;
         public string armor = "linen_shirt";
         public string helmet = "bandana";
@@ -17,12 +20,32 @@ namespace Boatships
         public List<ItemStack> bag = new List<ItemStack>();
         /// <summary>Trade goods in the fleet's hold (supplies such as wood live in the port account).</summary>
         public List<ItemStack> cargo = new List<ItemStack>();
+        /// <summary>Goods the player has recently bought or sold at each port, which moves that port's prices.</summary>
+        public List<MarketPressure> market = new List<MarketPressure>();
+
+        /// <summary>Reads a saved inventory of any supported version and brings it up to date. Throws on bad data.</summary>
+        public static InventoryState Parse(string json)
+        {
+            InventoryState loaded = JsonUtility.FromJson<InventoryState>(json);
+            if (loaded == null || loaded.version < 1 || loaded.version > CurrentVersion)
+                throw new InvalidDataException("Unsupported inventory version.");
+            if (loaded.bag == null) loaded.bag = new List<ItemStack>();
+            if (loaded.cargo == null) loaded.cargo = new List<ItemStack>();
+            if (loaded.market == null) loaded.market = new List<MarketPressure>();
+            // Goods removed from the catalogue would break every lookup by id.
+            loaded.bag.RemoveAll(stack => stack == null || BoatshipsItems.Get(stack.id) == null || stack.count <= 0);
+            loaded.cargo.RemoveAll(stack => stack == null || BoatshipsItems.Get(stack.id) == null || stack.count <= 0);
+            loaded.market.RemoveAll(entry => entry == null || BoatshipsItems.Get(entry.id) == null);
+            loaded.version = CurrentVersion;
+            return loaded;
+        }
     }
 
     /// <summary>The player's equipment and bag, and the ship's cargo hold. Equipment sets the first-person
     /// combat stats; the hold has a capacity from the hull, storage crates and captured ships, and an
-    /// overloaded fleet sails slower. Trade goods are bought and sold at port markets.</summary>
-    public sealed class BoatshipsInventory : MonoBehaviour
+    /// overloaded fleet sails slower. Trade goods are bought and sold at port markets
+    /// (<c>BoatshipsInventory.Market.cs</c>).</summary>
+    public sealed partial class BoatshipsInventory : MonoBehaviour
     {
         private const int SuppliesPerCannon = 4;
 
@@ -84,11 +107,7 @@ namespace Boatships
             if (!BoatshipsSaveStore.Exists(path)) return;
             try
             {
-                InventoryState loaded = JsonUtility.FromJson<InventoryState>(BoatshipsSaveStore.Read(path));
-                if (loaded == null || loaded.version != 1) throw new InvalidDataException("Unsupported inventory version.");
-                if (loaded.bag == null) loaded.bag = new List<ItemStack>();
-                if (loaded.cargo == null) loaded.cargo = new List<ItemStack>();
-                state = loaded;
+                state = InventoryState.Parse(BoatshipsSaveStore.Read(path));
             }
             catch (Exception ex)
             {
@@ -326,71 +345,6 @@ namespace Boatships
         private float Discount => character != null ? character.Skill(CharacterSkill.Trade) * 0.015f : 0f;
         private float SellBonus => character != null ? character.Skill(CharacterSkill.Trade) * 0.01f : 0f;
 
-        /// <summary>Trade goods market of a port: buy low here, sell high elsewhere.</summary>
-        public void MarketMenu(ArchipelagoWorld.IslandSite port, Action back, string message = null)
-        {
-            if (!Ready) return;
-            int day = travel.Day;
-            var options = new List<MapMenuOption>();
-            foreach (ItemDef good in BoatshipsItems.OfKind(ItemKind.TradeGood))
-            {
-                ItemDef item = good;
-                int buy = BoatshipsItems.BuyPrice(item, port.Cell, day, Discount);
-                int sell = BoatshipsItems.SellPrice(item, port.Cell, day, SellBonus);
-                float factor = BoatshipsItems.PortFactor(port.Cell, item.Id, day);
-                string tag = factor < 0.85f ? "  <color=#9EE29E>cheap here</color>" : factor > 1.3f ? "  <color=#FFB36A>in demand</color>" : "";
-                options.Add(new MapMenuOption(item.Name + " — buy " + buy + " / sell " + sell + "  (hold " + Count(state.cargo, item.Id) + ")" + tag,
-                    () => TradeMenu(port, item, back)));
-            }
-            options.Add(new MapMenuOption("Back", back));
-            view.ShowMenu("Market of " + BoatshipsNames.Island(port),
-                (message != null ? message + "\n\n" : "") + "Gold " + economy.Gold + "   Hold " + Used + " / " + Capacity +
-                "\nPrices change from port to port and day to day. Your Trade skill gets you better deals.", options);
-        }
-
-        private void TradeMenu(ArchipelagoWorld.IslandSite port, ItemDef item, Action back)
-        {
-            int day = travel.Day;
-            int buy = BoatshipsItems.BuyPrice(item, port.Cell, day, Discount);
-            int sell = BoatshipsItems.SellPrice(item, port.Cell, day, SellBonus);
-            int held = Count(state.cargo, item.Id);
-            int affordable = Mathf.Min(economy.Gold / Mathf.Max(1, buy), Free / Mathf.Max(1, item.Weight));
-            var options = new List<MapMenuOption>();
-            foreach (int amount in new[] { 1, 5, 20 })
-            {
-                int n = amount;
-                options.Add(new MapMenuOption("Buy " + n + " for " + n * buy + " gold", () => Trade(port, item, n, buy, true, back), affordable >= n));
-            }
-            options.Add(new MapMenuOption("Buy as much as fits (" + affordable + ")", () => Trade(port, item, affordable, buy, true, back), affordable > 0));
-            foreach (int amount in new[] { 1, 5 })
-            {
-                int n = amount;
-                options.Add(new MapMenuOption("Sell " + n + " for " + n * sell + " gold", () => Trade(port, item, n, sell, false, back), held >= n));
-            }
-            options.Add(new MapMenuOption("Sell all " + held + " for " + held * sell + " gold", () => Trade(port, item, held, sell, false, back), held > 0));
-            options.Add(new MapMenuOption("Back to the market", () => MarketMenu(port, back)));
-            view.ShowMenu(item.Name, item.Description + "\n\nBuy " + buy + "   Sell " + sell + "   In your hold " + held +
-                "\nGold " + economy.Gold + "   Free hold space " + Free, options);
-        }
-
-        private void Trade(ArchipelagoWorld.IslandSite port, ItemDef item, int count, int unitPrice, bool buying, Action back)
-        {
-            if (count <= 0) { TradeMenu(port, item, back); return; }
-            if (buying)
-            {
-                if (Free < count * item.Weight || !economy.TryAdjustGold(-count * unitPrice)) { MarketMenu(port, back, "You cannot afford or carry that."); return; }
-                Add(state.cargo, item.Id, count);
-            }
-            else
-            {
-                if (!Remove(state.cargo, item.Id, count)) { MarketMenu(port, back); return; }
-                if (!economy.TryAdjustGold(count * unitPrice)) { Add(state.cargo, item.Id, count); MarketMenu(port, back, "The sale fell through."); return; }
-                if (character != null) character.AddExperience(CharacterSkill.Trade, Mathf.Clamp(count * unitPrice / 40, 1, 20));
-            }
-            Save();
-            TradeMenu(port, item, back);
-        }
-
         /// <summary>Weapons, armour, helmets and medical supplies; buys treasure and spare equipment.</summary>
         public void ArmourerMenu(ArchipelagoWorld.IslandSite port, Action back, string message = null)
         {
@@ -404,7 +358,7 @@ namespace Boatships
                 // Each port stocks a changing selection of arms (restocked weekly); medicine is always on sale.
                 if (def.Kind != ItemKind.Consumable && (stockSeed + (uint)def.Id.Length * 131u + def.Id[0]) % 3u == 0u) continue;
                 ItemDef item = def;
-                int price = BoatshipsItems.BuyPrice(item, port.Cell, day, Discount);
+                int price = BoatshipsItems.BuyPrice(item, Discount);
                 options.Add(new MapMenuOption("Buy " + item.Name + " — " + price + " gold  (" + Stats(item) + ")",
                     () =>
                     {
@@ -424,7 +378,7 @@ namespace Boatships
             foreach (ItemStack stack in state.bag)
             {
                 ItemDef item = BoatshipsItems.Get(stack.id);
-                int price = BoatshipsItems.SellPrice(item, port.Cell, travel.Day, SellBonus);
+                int price = BoatshipsItems.SellPrice(item, SellBonus);
                 options.Add(new MapMenuOption("Sell " + item.Name + (stack.count > 1 ? " (" + stack.count + ")" : "") + " — " + price + " gold",
                     () => { if (Remove(state.bag, item.Id, 1) && economy.TryAdjustGold(price)) Save(); SellMenu(port, back); }));
             }

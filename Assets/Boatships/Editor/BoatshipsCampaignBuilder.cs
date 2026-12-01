@@ -132,12 +132,87 @@ namespace Boatships.Editor
             finally { BoatshipsSaveStore.Shutdown(); }
         }
 
+        [MenuItem("Tools/Boatships/Run Trade Regression Checks")]
+        public static void RunTradeChecks()
+        {
+            var goods = new List<ItemDef>(BoatshipsItems.OfKind(ItemKind.TradeGood));
+            foreach (ItemDef good in goods)
+            {
+                Require(BoatshipsTradeMarket.Producers(good, 1).Count == 1 && BoatshipsTradeMarket.BestMarkets(good, 1).Count == 1,
+                    good.Name + " needs an area that makes it and an area that wants it.");
+                TradeArea maker = BoatshipsTradeMarket.Producers(good, 1)[0], buyer = BoatshipsTradeMarket.BestMarkets(good, 1)[0];
+                float bought = 0f, sold = 0f;
+                for (int cell = 0; cell < 16; cell++)
+                for (int day = 1; day <= 28; day += 3)
+                {
+                    bought += BoatshipsTradeMarket.QuoteBuy(new MarketStall(good, BoatshipsTradeMarket.RestingValue(good, TradeSite(maker, cell), day), 0f), 10, 0f);
+                    sold += BoatshipsTradeMarket.QuoteSell(new MarketStall(good, BoatshipsTradeMarket.RestingValue(good, TradeSite(buyer, cell), day), 0f), 10, 0f);
+                }
+                Require(sold > bought * 1.15f, "Carrying " + good.Name + " from " + BoatshipsTradeMarket.AreaName(maker) + " to " +
+                    BoatshipsTradeMarket.AreaName(buyer) + " does not pay well enough.");
+            }
+            foreach (TradeArea area in BoatshipsTradeMarket.Areas)
+            {
+                Require(BoatshipsTradeMarket.Exports(area).Count > 0 && BoatshipsTradeMarket.Imports(area).Count > 0,
+                    BoatshipsTradeMarket.AreaName(area) + " needs goods to sell and goods it wants.");
+                for (int cell = 0; cell < 4; cell++)
+                for (int day = 1; day <= 40; day += 3)
+                foreach (ItemDef good in goods)
+                {
+                    float value = BoatshipsTradeMarket.RestingValue(good, TradeSite(area, cell), day);
+                    float limit = BoatshipsTradeMarket.PressureLimit(good);
+                    foreach (float start in new[] { -limit, -BoatshipsTradeMarket.Depth(good), 0f, BoatshipsTradeMarket.Depth(good), limit })
+                    foreach (int count in new[] { 1, 5, 40 })
+                    {
+                        // Buying then selling straight back (and the reverse) at one port must lose money, even for a master trader.
+                        int paid = BoatshipsTradeMarket.QuoteBuy(new MarketStall(good, value, start), count, BoatshipsTradeMarket.MaxTradeEdge);
+                        int refund = BoatshipsTradeMarket.QuoteSell(new MarketStall(good, value, start + count), count, BoatshipsTradeMarket.MaxTradeEdge);
+                        int takings = BoatshipsTradeMarket.QuoteSell(new MarketStall(good, value, start), count, BoatshipsTradeMarket.MaxTradeEdge);
+                        int buyBack = BoatshipsTradeMarket.QuoteBuy(new MarketStall(good, value, start - count), count, BoatshipsTradeMarket.MaxTradeEdge);
+                        Require(refund < paid && takings < buyBack, "A round trip of " + count + " " + good.Name + " at one port in " +
+                            BoatshipsTradeMarket.AreaName(area) + " paid a profit.");
+                    }
+                }
+            }
+            ItemDef silk = BoatshipsItems.Get("silk");
+            var calm = new MarketStall(silk, 100f, 0f);
+            Require(BoatshipsTradeMarket.UnitSellPrice(calm, 10, 0f) < BoatshipsTradeMarket.UnitSellPrice(calm, 0, 0f) &&
+                BoatshipsTradeMarket.QuoteSell(calm, 20, 0f) < 20 * BoatshipsTradeMarket.UnitSellPrice(calm, 0, 0f),
+                "Selling more of a good at one port did not lower what its buyers pay.");
+            Require(BoatshipsTradeMarket.UnitBuyPrice(calm, 10, 0f) > BoatshipsTradeMarket.UnitBuyPrice(calm, 0, 0f),
+                "Buying up a good did not raise its price.");
+            Require(Mathf.Abs(BoatshipsTradeMarket.Decay(-40f, 24f * 10f)) < 5f, "A glutted market did not recover within ten days.");
+
+            InventoryState legacy = InventoryState.Parse(
+                "{\"version\":1,\"weapon\":\"rapier\",\"cargo\":[{\"id\":\"silk\",\"count\":3},{\"id\":\"gone_good\",\"count\":2}]}");
+            Require(legacy.version == InventoryState.CurrentVersion && legacy.weapon == "rapier" && legacy.market != null &&
+                legacy.cargo.Count == 1 && legacy.cargo[0].count == 3 && legacy.cargo[0].paid == 0,
+                "A version 1 inventory did not upgrade with its cargo intact.");
+            bool rejected = false;
+            try { InventoryState.Parse("{\"version\":99}"); }
+            catch (InvalidDataException) { rejected = true; }
+            Require(rejected, "An inventory from a newer version was not rejected.");
+            Debug.Log("Boatships trade regression checks passed. Regional routes, same-port round trips, market gluts, recovery and inventory upgrade verified.");
+        }
+
+        private static ArchipelagoWorld.IslandSite TradeSite(TradeArea area, int index)
+        {
+            var site = new ArchipelagoWorld.IslandSite { Cell = new Vector2Int(index * 3 - 7, index * 5 % 9 - 4) };
+            if (area == TradeArea.VolcanicIsles) site.Biome = IslandBiome.Volcanic;
+            else if (area == TradeArea.FrozenIsles) site.Biome = IslandBiome.Frozen;
+            else if (area != TradeArea.TropicalIsles)
+                site.Region = (ContinentRegion)((int)area - (int)TradeArea.Polynesia + (int)ContinentRegion.Polynesia);
+            Require(BoatshipsTradeMarket.AreaOf(site) == area, "Trade area lookup failed for " + area + ".");
+            return site;
+        }
+
         public static void ValidateBatch()
         {
             EditorSceneManager.OpenScene(CampaignScenePath, OpenSceneMode.Single);
             ValidateCampaign();
             RunHullChecks();
             RunSaveChecks();
+            RunTradeChecks();
             File.WriteAllText("Library/boatships-validation-passed.txt", SceneManager.GetActiveScene().path);
             Debug.Log("BOATSHIPS_BATCH_VALIDATION_PASSED");
         }
@@ -173,6 +248,7 @@ namespace Boatships.Editor
             ValidateCampaign();
             RunHullChecks();
             RunSaveChecks();
+            RunTradeChecks();
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
             string scene = SceneManager.GetActiveScene().path;
             Directory.CreateDirectory(Path.GetDirectoryName(destination));
