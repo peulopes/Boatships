@@ -274,10 +274,9 @@ namespace Boatships
             }
             activeTown = harbour;
             harbour.Handler = service => TownService(service);
-            fps.BeginGround(spawn, facing);
-            foreach (FpsInteractable door in doors) fps.AddInteractable(door);
-            fps.SetExit("Leave town", () => ReturnToMap(false));
-            fps.SetStatus(BoatshipsNames.Island(site));
+            streetDoors.Clear();
+            streetDoors.AddRange(doors);
+            WalkStreets(spawn, facing);
             Notify("Welcome to " + BoatshipsNames.Island(site) + ". Walk up to a door to go inside.");
         }
 

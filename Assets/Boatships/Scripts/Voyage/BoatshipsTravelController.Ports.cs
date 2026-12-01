@@ -92,7 +92,7 @@ namespace Boatships
             if (Mode != TravelMode.Town) return;
             switch (service)
             {
-                case Boatships.TownService.Tavern: TavernMenu(townSite, null); break;
+                case Boatships.TownService.Tavern: EnterTavern(); break;
                 case Boatships.TownService.Store: StoreMenu(townSite); break;
                 case Boatships.TownService.Shipwright: ShipwrightMenu(townSite, null); break;
                 default: HarborMenu(townSite); break;

@@ -62,6 +62,10 @@ namespace Boatships
             BoatshipsCrewBattle crewBattle = host.AddComponent<BoatshipsCrewBattle>();
             crewBattle.Configure(director, firstPerson, character, ocean);
             travel.BindFirstPerson(firstPerson, town, crewBattle);
+            // Buildings you can walk into (the tavern), each built in its own scene for the visit.
+            BoatshipsInteriors interiors = host.AddComponent<BoatshipsInteriors>();
+            interiors.Configure(travel);
+            travel.BindInteriors(interiors);
             BoatshipsInventory inventory = host.AddComponent<BoatshipsInventory>();
             inventory.Configure(director.World, economy, character, travel, view, firstPerson, flagship.transform);
             travel.BindInventory(inventory);

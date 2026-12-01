@@ -590,7 +590,8 @@ namespace Boatships
             Physics.Raycast(position + Vector3.up * 0.6f, Vector3.down, out RaycastHit hit, 3f,
                 Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) && hit.point.y > 0.05f;
 
-        private Vector3 FeetPosition => mode == Mode.Deck && deck != null && deck.Valid ? deck.ToWorld(deckLocal) : rig.transform.position;
+        /// <summary>Where the player is standing (on land, or on the deck they are walking).</summary>
+        public Vector3 FeetPosition =>mode == Mode.Deck && deck != null && deck.Valid ? deck.ToWorld(deckLocal) : rig.transform.position;
 
         private void UpdateFocus()
         {

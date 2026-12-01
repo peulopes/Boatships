@@ -83,8 +83,12 @@ namespace Boatships.Editor
             Check(travel.VisitTownForTesting() && travel.FirstPersonActive, "Could not walk ashore into the port town.");
             ShipArcadeController sailing = Object.FindAnyObjectByType<BoatshipsCrewProgression>().GetComponent<ShipArcadeController>();
             Check(sailing == null || !sailing.enabled, "The flagship could still be sailed while the captain was ashore.");
+            BoatshipsInteriors interiors = Object.FindAnyObjectByType<BoatshipsInteriors>();
+            Check(interiors != null && travel.VisitTavernForTesting() && travel.FirstPersonActive && travel.Mode == TravelMode.Town,
+                "Could not step into the port's tavern.");
             travel.LeaveTown();
             Check(travel.Mode == TravelMode.Map && !travel.FirstPersonActive, "Leaving the town did not return to the world map.");
+            Check(!interiors.IsOpen, "Leaving the town from inside the tavern left the tavern open.");
         }
 
         private static async void Run()
