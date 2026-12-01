@@ -95,6 +95,7 @@ namespace Boatships
                 case Boatships.TownService.Tavern: EnterTavern(); break;
                 case Boatships.TownService.Store: EnterStore(); break;
                 case Boatships.TownService.Shipwright: EnterShipwright(); break;
+                case Boatships.TownService.Harbor: EnterHarbourOffice(); break;
                 default: HarborMenu(townSite); break;
             }
         }

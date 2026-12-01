@@ -67,6 +67,10 @@ namespace Boatships
         public InteriorLayout OpenStore(ArchipelagoWorld.IslandSite port, InteriorPerson shopkeeper, InteriorPerson merchant, InteriorPerson armourer) =>
             BoatshipsStoreInterior.Build(CreateRoom("Store", port), port.DetailSeed + 1, shopkeeper, merchant, armourer);
 
+        /// <summary>Builds a port's harbour office: the harbour master and, if given, a shipping clerk and a sergeant of the guard.</summary>
+        public InteriorLayout OpenHarbourOffice(ArchipelagoWorld.IslandSite port, InteriorPerson harbourMaster, InteriorPerson clerk, InteriorPerson sergeant) =>
+            BoatshipsHarbourOfficeInterior.Build(CreateRoom("Harbour Office", port), port.DetailSeed + 3, harbourMaster, clerk, sergeant);
+
         /// <summary>Builds a port's shipwright's shed: the shipwright and, if given, a prize agent.</summary>
         public InteriorLayout OpenShipwright(ArchipelagoWorld.IslandSite port, InteriorPerson shipwright, InteriorPerson agent) =>
             BoatshipsShipwrightInterior.Build(CreateRoom("Shipwright", port), port.DetailSeed + 2, shipwright, agent);

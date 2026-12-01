@@ -4,7 +4,8 @@ using UnityEngine;
 
 namespace Boatships
 {
-    public enum TownService { Tavern, Store, Shipwright, Harbor }
+    /// <summary>What a town door leads to. The four buildings come first, in the order they are built; Docks is the pier.</summary>
+    public enum TownService { Tavern, Store, Shipwright, Harbor, Docks }
 
     /// <summary>Builds a walkable old harbour town on top of a port island's procedural terrain: a planked pier with
     /// bollards and a cargo crane, a cobbled square with a well, market stalls and lamps, four service buildings
@@ -177,7 +178,7 @@ namespace Boatships
             Vector3 boarding = pierA;
             doors.Add(new FpsInteractable
             {
-                Position = () => boarding, Prompt = "The docks — leave town", Radius = 0.9f, Use = () => use(TownService.Harbor)
+                Position = () => boarding, Prompt = "The docks — leave town", Radius = 0.9f, Use = () => use(TownService.Docks)
             });
 
             BuildBackStreets(plaza, inland, landing);

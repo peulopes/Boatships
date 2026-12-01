@@ -16,6 +16,9 @@ namespace Boatships
         private static readonly Color ArmourerShirt = new Color(0.3f, 0.3f, 0.32f);
         private static readonly Color ShipwrightShirt = new Color(0.62f, 0.5f, 0.32f);
         private static readonly Color AgentShirt = new Color(0.2f, 0.24f, 0.4f);
+        private static readonly Color HarbourMasterShirt = new Color(0.15f, 0.2f, 0.4f);
+        private static readonly Color ClerkShirt = new Color(0.5f, 0.5f, 0.48f);
+        private static readonly Color GuardShirt = new Color(0.55f, 0.14f, 0.12f);
 
         private BoatshipsInteriors interiors;
         // The street doors of the town being walked, put back when the player steps outside again.
@@ -154,6 +157,26 @@ namespace Boatships
                 : null;
             Vector3 doorstep = fps.FeetPosition;
             WalkInside(interiors.OpenShipwright(site, shipwright, agent), doorstep, "the shipwright's");
+        }
+
+        // ───────────────────────────── The harbour office ─────────────────────────────
+
+        /// <summary>The harbour master (setting sail, the harbour's services); the sergeant of the guard, who takes
+        /// prisoners for their bounty while there are any; and, for a captain without a ship, the clerk who books passage.</summary>
+        private void EnterHarbourOffice()
+        {
+            if (!CanEnterBuildings) { HarborMenu(townSite); return; }
+            ArchipelagoWorld.IslandSite site = townSite;
+            var harbourMaster = new InteriorPerson { Prompt = "Talk to the harbour master", Shirt = HarbourMasterShirt, Hat = HumanoidHat.Tricorn, Use = () => HarborMenu(site) };
+            var sergeant = new InteriorPerson
+            {
+                Prompt = "Hand your prisoners to the sergeant of the guard", Shirt = GuardShirt, Hat = HumanoidHat.Tricorn,
+                Use = () => PrisonersMenu(true, null), Available = () => economy.Prisoners.Count > 0
+            };
+            InteriorPerson clerk = character.OwnsShip ? null
+                : new InteriorPerson { Prompt = "Talk to the shipping clerk (book passage)", Shirt = ClerkShirt, Hat = HumanoidHat.None, Use = () => PassageMenu(site, null) };
+            Vector3 doorstep = fps.FeetPosition;
+            WalkInside(interiors.OpenHarbourOffice(site, harbourMaster, clerk, sergeant), doorstep, "the harbour office");
         }
     }
 }

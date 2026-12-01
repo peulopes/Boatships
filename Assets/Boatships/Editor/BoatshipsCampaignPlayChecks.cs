@@ -85,7 +85,7 @@ namespace Boatships.Editor
             Check(sailing == null || !sailing.enabled, "The flagship could still be sailed while the captain was ashore.");
             BoatshipsInteriors interiors = Object.FindAnyObjectByType<BoatshipsInteriors>();
             Check(interiors != null, "The building interiors were not installed.");
-            foreach (TownService building in new[] { TownService.Tavern, TownService.Store, TownService.Shipwright })
+            foreach (TownService building in new[] { TownService.Tavern, TownService.Store, TownService.Shipwright, TownService.Harbor })
             {
                 Check(travel.VisitBuildingForTesting(building) && travel.FirstPersonActive && travel.Mode == TravelMode.Town,
                     "Could not step into the port's " + building + ".");
