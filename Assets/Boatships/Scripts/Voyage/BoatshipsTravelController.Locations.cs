@@ -19,13 +19,19 @@ namespace Boatships
     {
         // ───────────────────────────── The current place ─────────────────────────────
 
+        /// <summary>The player changed place: the mode left, then the mode entered. Raised once the new place is
+        /// shown (the destination island is already built; its neighbours may still be streaming in).</summary>
+        public event Action<TravelMode, TravelMode> ModeChanged;
+
         /// <summary>The one place the mode changes: shows the map or the 3D world to match, and shows or hides the
         /// flagship. Ship controls are left to the caller, because a battle on deck may hold them itself.</summary>
         private void SwitchMode(TravelMode next)
         {
+            TravelMode previous = Mode;
             Mode = next;
             SetMapPresentation(next == TravelMode.Map);
             UpdateFlagshipVisibility();
+            if (previous != next) ModeChanged?.Invoke(previous, next);
         }
 
         /// <summary>Whether the flagship sails and fires under the player's command in a mode.</summary>

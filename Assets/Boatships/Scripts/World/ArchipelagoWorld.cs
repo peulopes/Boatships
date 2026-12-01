@@ -113,6 +113,8 @@ namespace Boatships
             else seed = newSeed;
         }
         public int LoadedChunkCount => activeChunks.Count;
+        /// <summary>True when no island in the streaming area is still waiting to be built (always true while suspended).</summary>
+        public bool StreamingSettled => suspended || pendingBuilds.Count == 0;
         public int IslandCount => sites.Count;
         public float SideLength => cellsPerAxis * cellSize;
         public float HalfExtent => SideLength * 0.5f;

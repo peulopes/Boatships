@@ -169,6 +169,8 @@ namespace Boatships.Editor
                 BoatshipsTravelController travel = Object.FindAnyObjectByType<BoatshipsTravelController>();
                 Check(travel != null && travel.Character.HasCharacter, "The created character was not applied.");
                 travel.BeginTestBattle();
+                BoatshipsTransitionCurtain curtain = Object.FindAnyObjectByType<BoatshipsTransitionCurtain>();
+                Check(curtain != null && curtain.Covering, "Leaving the map for a battle did not cover the view while islands streamed in.");
                 await Task.Delay(1000);
                 Check(travel.Mode == TravelMode.Battle, "The world-map battle did not start.");
                 ShipCombatTarget target = director.NearestEnemy(out EncounterRecord encounter, out _);
@@ -188,6 +190,7 @@ namespace Boatships.Editor
                 boarding.Begin();
                 Check(boarding.InProgress, "Could not begin boarding a weakened nearby enemy. " + boarding.Status);
                 await Task.Delay(5500);
+                Check(!curtain.Covering, "The arrival curtain never lifted from the battle.");
                 Check(economy.Campaign.captures == 1 && !boarding.InProgress, "Boarding did not capture the enemy vessel.");
                 Check(encounter.captured && encounter.crew == 0 && encounter.AwaitingOrders,
                     "Killing the whole enemy crew did not leave her captured and awaiting orders.");

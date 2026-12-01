@@ -50,6 +50,8 @@ namespace Boatships
                 flagship.GetComponent<ShipFlooding>(), ocean);
             BoatshipsWorldMapView view = host.AddComponent<BoatshipsWorldMapView>();
             view.Configure(travel, director.World, hud);
+            // Hides islands streaming in around the destination when leaving the map for a local place.
+            host.AddComponent<BoatshipsTransitionCurtain>().Configure(travel, director.World);
             BoatshipsCharacterCreation creation = host.AddComponent<BoatshipsCharacterCreation>();
             if (hud != null) hud.BindVoyage(character, creation, view);
 
