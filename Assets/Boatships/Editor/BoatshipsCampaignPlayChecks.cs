@@ -75,6 +75,29 @@ namespace Boatships.Editor
         private static void Check(bool condition, string message)
         { if (!condition) throw new InvalidOperationException(message); }
 
+        /// <summary>After the flagship is recovered at a port mid-battle: the battle has become the harbour, the town
+        /// can be walked in first person with the ship out of the player's hands, and leaving it returns to the map.</summary>
+        private static void CheckLocationChanges(BoatshipsTravelController travel)
+        {
+            Check(travel.Mode == TravelMode.Port, "Recovering the flagship at a port did not switch the battle to the harbour.");
+            Check(travel.VisitTownForTesting() && travel.FirstPersonActive, "Could not walk ashore into the port town.");
+            ShipArcadeController sailing = Object.FindAnyObjectByType<BoatshipsCrewProgression>().GetComponent<ShipArcadeController>();
+            Check(sailing == null || !sailing.enabled, "The flagship could still be sailed while the captain was ashore.");
+            BoatshipsInteriors interiors = Object.FindAnyObjectByType<BoatshipsInteriors>();
+            Check(interiors != null, "The building interiors were not installed.");
+            foreach (TownService building in new[] { TownService.Tavern, TownService.Store, TownService.Shipwright, TownService.Harbor })
+            {
+                Check(travel.VisitBuildingForTesting(building) && travel.FirstPersonActive && travel.Mode == TravelMode.Town,
+                    "Could not step into the port's " + building + ".");
+                Check(travel.LeaveBuildingForTesting() && travel.FirstPersonActive && !interiors.IsOpen,
+                    "Stepping out of the " + building + " did not return to the street.");
+            }
+            Check(travel.VisitBuildingForTesting(TownService.Tavern), "Could not step back into the tavern.");
+            travel.LeaveTown();
+            Check(travel.Mode == TravelMode.Map && !travel.FirstPersonActive, "Leaving the town did not return to the world map.");
+            Check(!interiors.IsOpen, "Leaving the town from inside the tavern left the tavern open.");
+        }
+
         /// <summary>Buys silk at the port and sells it straight back: gold and hold must agree with the quotes, the
         /// round trip must lose money, and the sale must lower what the port pays for the next lot.</summary>
         private static void CheckCargoTrade(PortEconomy economy, ArchipelagoWorld.IslandSite port)
@@ -182,6 +205,8 @@ namespace Boatships.Editor
                 BoatshipsTravelController travel = Object.FindAnyObjectByType<BoatshipsTravelController>();
                 Check(travel != null && travel.Character.HasCharacter, "The created character was not applied.");
                 travel.BeginTestBattle();
+                BoatshipsTransitionCurtain curtain = Object.FindAnyObjectByType<BoatshipsTransitionCurtain>();
+                Check(curtain != null && curtain.Covering, "Leaving the map for a battle did not cover the view while islands streamed in.");
                 await Task.Delay(1000);
                 Check(travel.Mode == TravelMode.Battle, "The world-map battle did not start.");
                 ShipCombatTarget target = director.NearestEnemy(out EncounterRecord encounter, out _);
@@ -201,6 +226,7 @@ namespace Boatships.Editor
                 boarding.Begin();
                 Check(boarding.InProgress, "Could not begin boarding a weakened nearby enemy. " + boarding.Status);
                 await Task.Delay(5500);
+                Check(!curtain.Covering, "The arrival curtain never lifted from the battle.");
                 Check(economy.Campaign.captures == 1 && !boarding.InProgress, "Boarding did not capture the enemy vessel.");
                 Check(encounter.captured && encounter.crew == 0 && encounter.AwaitingOrders,
                     "Killing the whole enemy crew did not leave her captured and awaiting orders.");
@@ -246,8 +272,9 @@ namespace Boatships.Editor
                 construction.GetComponent<BoatshipsCrewProgression>().GetSurvivors(survivors);
                 Check(survivors.Count > 0, "Overboard crew did not remain at sea after flagship recovery.");
                 Check(saves.SaveCheckpoint(), "Could not save the recovered flagship and survivors together.");
+                CheckLocationChanges(travel);
                 Check(string.IsNullOrEmpty(runtimeError), "Runtime error: " + runtimeError);
-                File.WriteAllText("Library/boatships-play-validation-passed.txt", "Upgrade, construction, recruiting, cargo trading, Fighter duty, contracts, encounters, boarding, capture, cargo deduplication, unified checkpoints, flagship recovery and survivor persistence passed.");
+                File.WriteAllText("Library/boatships-play-validation-passed.txt", "Upgrade, construction, recruiting, cargo trading, Fighter duty, contracts, encounters, boarding, capture, cargo deduplication, unified checkpoints, flagship recovery, survivor persistence and location changes passed.");
                 Debug.Log("BOATSHIPS_PLAY_VALIDATION_PASSED");
                 SessionState.SetBool(RunningKey, false);
                 EditorApplication.Exit(0);

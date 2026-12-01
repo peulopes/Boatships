@@ -50,6 +50,8 @@ namespace Boatships
                 flagship.GetComponent<ShipFlooding>(), ocean);
             BoatshipsWorldMapView view = host.AddComponent<BoatshipsWorldMapView>();
             view.Configure(travel, director.World, hud);
+            // Hides islands streaming in around the destination when leaving the map for a local place.
+            host.AddComponent<BoatshipsTransitionCurtain>().Configure(travel, director.World);
             BoatshipsCharacterCreation creation = host.AddComponent<BoatshipsCharacterCreation>();
             if (hud != null) hud.BindVoyage(character, creation, view);
 
@@ -60,6 +62,10 @@ namespace Boatships
             BoatshipsCrewBattle crewBattle = host.AddComponent<BoatshipsCrewBattle>();
             crewBattle.Configure(director, firstPerson, character, ocean);
             travel.BindFirstPerson(firstPerson, town, crewBattle);
+            // Buildings you can walk into (the tavern), each built in its own scene for the visit.
+            BoatshipsInteriors interiors = host.AddComponent<BoatshipsInteriors>();
+            interiors.Configure(travel);
+            travel.BindInteriors(interiors);
             BoatshipsInventory inventory = host.AddComponent<BoatshipsInventory>();
             inventory.Configure(director.World, economy, character, travel, view, firstPerson, flagship.transform);
             travel.BindInventory(inventory);
