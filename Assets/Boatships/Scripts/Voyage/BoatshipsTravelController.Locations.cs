@@ -115,6 +115,7 @@ namespace Boatships
             if (shipBattle != null && shipBattle.Active) shipBattle.End();
             if (islandExpedition != null && islandExpedition.Active) islandExpedition.End();
             if (crewBattle != null && crewBattle.Active) return;
+            leaveBuilding = null;
             if (activeTown != null)
             {
                 activeTown.Handler = null;

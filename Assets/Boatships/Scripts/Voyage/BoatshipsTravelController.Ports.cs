@@ -93,8 +93,8 @@ namespace Boatships
             switch (service)
             {
                 case Boatships.TownService.Tavern: EnterTavern(); break;
-                case Boatships.TownService.Store: StoreMenu(townSite); break;
-                case Boatships.TownService.Shipwright: ShipwrightMenu(townSite, null); break;
+                case Boatships.TownService.Store: EnterStore(); break;
+                case Boatships.TownService.Shipwright: EnterShipwright(); break;
                 default: HarborMenu(townSite); break;
             }
         }
@@ -122,26 +122,43 @@ namespace Boatships
             view.ShowMenu("Tavern", body, options);
         }
 
+        /// <summary>The whole store as one menu (from the harbour, or where its interior cannot be walked).</summary>
         private void StoreMenu(ArchipelagoWorld.IslandSite site)
         {
-            string[] goods = { "5 wood", "3 iron", "5 rations", "1 spare cannon" };
             var options = new List<MapMenuOption>();
-            for (int i = 0; i < goods.Length; i++)
-            {
-                int slot = i;
-                int price = economy.BuyPrice(i);
-                options.Add(new MapMenuOption("Buy " + goods[i] + " — " + price + " gold",
-                    () => { economy.Buy(slot); StoreMenu(site); }, economy.Gold >= price));
-            }
+            AddSupplyOptions(options, () => StoreMenu(site));
             if (inventory != null && inventory.Ready)
             {
                 options.Add(new MapMenuOption("Market: trade goods", () => inventory.MarketMenu(site, () => StoreMenu(site))));
                 options.Add(new MapMenuOption("Armourer: weapons, armour, bandages", () => inventory.ArmourerMenu(site, () => StoreMenu(site))));
             }
             options.Add(new MapMenuOption("Leave the store", null));
-            view.ShowMenu("General Store", economy.LastMessage + "\n\nGold " + economy.Gold + "   Wood " + economy.Wood +
-                "   Iron " + economy.Iron + "   Rations " + economy.Rations + "   Spare cannons " + economy.SpareCannons, options);
+            view.ShowMenu("General Store", SuppliesSummary, options);
         }
+
+        /// <summary>The shopkeeper's counter inside the store: ship's supplies only.</summary>
+        private void SuppliesMenu(ArchipelagoWorld.IslandSite site)
+        {
+            var options = new List<MapMenuOption>();
+            AddSupplyOptions(options, () => SuppliesMenu(site));
+            options.Add(new MapMenuOption("Leave the counter", null));
+            view.ShowMenu("Shopkeeper", SuppliesSummary, options);
+        }
+
+        private void AddSupplyOptions(List<MapMenuOption> options, Action refresh)
+        {
+            string[] goods = { "5 wood", "3 iron", "5 rations", "1 spare cannon" };
+            for (int i = 0; i < goods.Length; i++)
+            {
+                int slot = i;
+                int price = economy.BuyPrice(i);
+                options.Add(new MapMenuOption("Buy " + goods[i] + " — " + price + " gold",
+                    () => { economy.Buy(slot); refresh(); }, economy.Gold >= price));
+            }
+        }
+
+        private string SuppliesSummary => economy.LastMessage + "\n\nGold " + economy.Gold + "   Wood " + economy.Wood +
+            "   Iron " + economy.Iron + "   Rations " + economy.Rations + "   Spare cannons " + economy.SpareCannons;
 
         private void ShipwrightMenu(ArchipelagoWorld.IslandSite site, string message)
         {

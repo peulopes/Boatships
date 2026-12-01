@@ -84,8 +84,15 @@ namespace Boatships.Editor
             ShipArcadeController sailing = Object.FindAnyObjectByType<BoatshipsCrewProgression>().GetComponent<ShipArcadeController>();
             Check(sailing == null || !sailing.enabled, "The flagship could still be sailed while the captain was ashore.");
             BoatshipsInteriors interiors = Object.FindAnyObjectByType<BoatshipsInteriors>();
-            Check(interiors != null && travel.VisitTavernForTesting() && travel.FirstPersonActive && travel.Mode == TravelMode.Town,
-                "Could not step into the port's tavern.");
+            Check(interiors != null, "The building interiors were not installed.");
+            foreach (TownService building in new[] { TownService.Tavern, TownService.Store, TownService.Shipwright })
+            {
+                Check(travel.VisitBuildingForTesting(building) && travel.FirstPersonActive && travel.Mode == TravelMode.Town,
+                    "Could not step into the port's " + building + ".");
+                Check(travel.LeaveBuildingForTesting() && travel.FirstPersonActive && !interiors.IsOpen,
+                    "Stepping out of the " + building + " did not return to the street.");
+            }
+            Check(travel.VisitBuildingForTesting(TownService.Tavern), "Could not step back into the tavern.");
             travel.LeaveTown();
             Check(travel.Mode == TravelMode.Map && !travel.FirstPersonActive, "Leaving the town did not return to the world map.");
             Check(!interiors.IsOpen, "Leaving the town from inside the tavern left the tavern open.");

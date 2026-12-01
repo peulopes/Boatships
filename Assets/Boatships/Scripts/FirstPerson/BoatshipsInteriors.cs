@@ -58,12 +58,18 @@ namespace Boatships
             if (previous == TravelMode.Town) Close();
         }
 
-        /// <summary>Builds a port's tavern in a fresh scene, with the given people inside. Closes any open interior first.</summary>
-        public InteriorLayout OpenTavern(ArchipelagoWorld.IslandSite port, IReadOnlyList<InteriorPerson> people)
-        {
-            Transform root = CreateRoom("Tavern " + port.Cell.x + "_" + port.Cell.y);
-            return BoatshipsTavernInterior.Build(root, port.DetailSeed, people);
-        }
+        /// <summary>Builds a port's tavern in a fresh scene: the barkeep behind the bar and each patron at a table.
+        /// Each Open closes any interior already open.</summary>
+        public InteriorLayout OpenTavern(ArchipelagoWorld.IslandSite port, InteriorPerson barkeep, IReadOnlyList<InteriorPerson> patrons) =>
+            BoatshipsTavernInterior.Build(CreateRoom("Tavern", port), port.DetailSeed, barkeep, patrons);
+
+        /// <summary>Builds a port's store: supplies at the counter, trade goods and arms at the stalls (either may be null).</summary>
+        public InteriorLayout OpenStore(ArchipelagoWorld.IslandSite port, InteriorPerson shopkeeper, InteriorPerson merchant, InteriorPerson armourer) =>
+            BoatshipsStoreInterior.Build(CreateRoom("Store", port), port.DetailSeed + 1, shopkeeper, merchant, armourer);
+
+        /// <summary>Builds a port's shipwright's shed: the shipwright and, if given, a prize agent.</summary>
+        public InteriorLayout OpenShipwright(ArchipelagoWorld.IslandSite port, InteriorPerson shipwright, InteriorPerson agent) =>
+            BoatshipsShipwrightInterior.Build(CreateRoom("Shipwright", port), port.DetailSeed + 2, shipwright, agent);
 
         /// <summary>Unloads the open interior, if any, with everything in it.</summary>
         public void Close()
@@ -74,9 +80,10 @@ namespace Boatships
             SceneManager.UnloadSceneAsync(closing);
         }
 
-        private Transform CreateRoom(string name)
+        private Transform CreateRoom(string building, ArchipelagoWorld.IslandSite port)
         {
             Close();
+            string name = building + " " + port.Cell.x + "_" + port.Cell.y;
             // Scene names must be unique among loaded scenes, and the old one may still be unloading.
             scene = SceneManager.CreateScene("Interior " + name + " " + ++serial);
             var root = new GameObject(name + " Interior");
