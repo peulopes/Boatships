@@ -30,11 +30,12 @@ namespace Boatships
     {
         public string id;
         public int count;
+        /// <summary>Gold paid at market for the units held (0 for salvage), so a sale can report its profit.</summary>
+        public int paid;
     }
 
-    /// <summary>The item catalogue and market prices. Each port produces some goods cheaply and pays well
-    /// for others (seeded by its cell), and prices drift from day to day, so buying low in one port and
-    /// selling high in another pays, as in Bannerlord.</summary>
+    /// <summary>The item catalogue and the fixed prices of equipment, medicine and treasure. Trade goods are
+    /// priced by each port's market: see <see cref="BoatshipsTradeMarket"/>.</summary>
     public static class BoatshipsItems
     {
         public const string StarterWeapon = "cutlass";
@@ -73,6 +74,10 @@ namespace Boatships
             new ItemDef { Id = "cloth", Name = "Cloth", Kind = ItemKind.TradeGood, Price = 40, Description = "Bolts of dyed cotton." },
             new ItemDef { Id = "spices", Name = "Spices", Kind = ItemKind.TradeGood, Price = 65, Description = "Pepper and clove: light and precious." },
             new ItemDef { Id = "silk", Name = "Silk", Kind = ItemKind.TradeGood, Price = 110, Description = "The most valuable cargo afloat." },
+            new ItemDef { Id = "wine", Name = "Wine", Kind = ItemKind.TradeGood, Price = 30, Description = "Casks of Iberian red." },
+            new ItemDef { Id = "tea", Name = "Tea", Kind = ItemKind.TradeGood, Price = 55, Description = "Chests of dried leaf from the far east." },
+            new ItemDef { Id = "whale_oil", Name = "Whale Oil", Kind = ItemKind.TradeGood, Price = 45, Weight = 2, Description = "Barrels of lamp oil from the polar whalers. Heavy." },
+            new ItemDef { Id = "furs", Name = "Furs", Kind = ItemKind.TradeGood, Price = 80, Description = "Pelts from the northern forests and ice." },
         };
 
         private static readonly Dictionary<string, ItemDef> byId = new Dictionary<string, ItemDef>();
@@ -90,40 +95,15 @@ namespace Boatships
             foreach (ItemDef item in all) if (item.Kind == kind) yield return item;
         }
 
-        /// <summary>How a port values a good, 0.6 (it makes plenty) … 1.6 (it craves it), drifting by day.</summary>
-        public static float PortFactor(Vector2Int port, string itemId, int day)
-        {
-            uint h = Hash(port.x, port.y, itemId);
-            float baseFactor = 0.6f + (h % 1000u) / 1000f;            // fixed local supply and demand
-            float drift = Mathf.Sin(day * 0.7f + (h >> 10) % 628u / 100f) * 0.12f; // day-to-day market swings
-            return Mathf.Clamp(baseFactor + drift, 0.5f, 1.75f);
-        }
+        /// <summary>Price to buy one piece of equipment or medicine.</summary>
+        public static int BuyPrice(ItemDef item, float discount) =>
+            Mathf.Max(1, Mathf.RoundToInt(item.Price * (1f - Mathf.Clamp(discount, 0f, 0.5f))));
 
-        /// <summary>Price to buy one unit at a port. Selling fetches less (merchants take a cut).</summary>
-        public static int BuyPrice(ItemDef item, Vector2Int port, int day, float discount)
+        /// <summary>What a store pays for one item from the captain's bag. Treasure keeps its value; used gear does not.</summary>
+        public static int SellPrice(ItemDef item, float bonus)
         {
-            float factor = item.Kind == ItemKind.TradeGood ? PortFactor(port, item.Id, day) : 1f;
-            return Mathf.Max(1, Mathf.RoundToInt(item.Price * factor * (1f - Mathf.Clamp(discount, 0f, 0.5f))));
-        }
-
-        public static int SellPrice(ItemDef item, Vector2Int port, int day, float bonus)
-        {
-            float factor = item.Kind == ItemKind.TradeGood ? PortFactor(port, item.Id, day) : 1f;
-            float cut = item.Kind == ItemKind.Treasure ? 0.9f : item.Kind == ItemKind.TradeGood ? 0.88f : 0.5f;
-            return Mathf.Max(1, Mathf.RoundToInt(item.Price * factor * cut * (1f + Mathf.Clamp(bonus, 0f, 0.5f))));
-        }
-
-        private static uint Hash(int x, int y, string id)
-        {
-            unchecked
-            {
-                uint h = 2166136261u;
-                foreach (char c in id) h = (h ^ c) * 16777619u;
-                h = (h ^ (uint)x) * 0x85EBCA6Bu;
-                h = (h ^ (uint)y) * 0xC2B2AE35u;
-                h ^= h >> 13;
-                return h;
-            }
+            float cut = item.Kind == ItemKind.Treasure ? 0.9f : item.Kind == ItemKind.TradeGood ? 0.8f : 0.5f;
+            return Mathf.Max(1, Mathf.RoundToInt(item.Price * cut * (1f + Mathf.Clamp(bonus, 0f, 0.5f))));
         }
     }
 }
