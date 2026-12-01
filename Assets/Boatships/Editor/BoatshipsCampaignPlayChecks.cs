@@ -75,6 +75,18 @@ namespace Boatships.Editor
         private static void Check(bool condition, string message)
         { if (!condition) throw new InvalidOperationException(message); }
 
+        /// <summary>After the flagship is recovered at a port mid-battle: the battle has become the harbour, the town
+        /// can be walked in first person with the ship out of the player's hands, and leaving it returns to the map.</summary>
+        private static void CheckLocationChanges(BoatshipsTravelController travel)
+        {
+            Check(travel.Mode == TravelMode.Port, "Recovering the flagship at a port did not switch the battle to the harbour.");
+            Check(travel.VisitTownForTesting() && travel.FirstPersonActive, "Could not walk ashore into the port town.");
+            ShipArcadeController sailing = Object.FindAnyObjectByType<BoatshipsCrewProgression>().GetComponent<ShipArcadeController>();
+            Check(sailing == null || !sailing.enabled, "The flagship could still be sailed while the captain was ashore.");
+            travel.LeaveTown();
+            Check(travel.Mode == TravelMode.Map && !travel.FirstPersonActive, "Leaving the town did not return to the world map.");
+        }
+
         private static async void Run()
         {
             Application.logMessageReceived += ObserveLog;
@@ -221,8 +233,9 @@ namespace Boatships.Editor
                 construction.GetComponent<BoatshipsCrewProgression>().GetSurvivors(survivors);
                 Check(survivors.Count > 0, "Overboard crew did not remain at sea after flagship recovery.");
                 Check(saves.SaveCheckpoint(), "Could not save the recovered flagship and survivors together.");
+                CheckLocationChanges(travel);
                 Check(string.IsNullOrEmpty(runtimeError), "Runtime error: " + runtimeError);
-                File.WriteAllText("Library/boatships-play-validation-passed.txt", "Upgrade, construction, recruiting, Fighter duty, contracts, encounters, boarding, capture, cargo deduplication, unified checkpoints, flagship recovery and survivor persistence passed.");
+                File.WriteAllText("Library/boatships-play-validation-passed.txt", "Upgrade, construction, recruiting, Fighter duty, contracts, encounters, boarding, capture, cargo deduplication, unified checkpoints, flagship recovery, survivor persistence and location changes passed.");
                 Debug.Log("BOATSHIPS_PLAY_VALIDATION_PASSED");
                 SessionState.SetBool(RunningKey, false);
                 EditorApplication.Exit(0);
