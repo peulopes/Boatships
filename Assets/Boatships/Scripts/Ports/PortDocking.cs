@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -42,6 +43,8 @@ namespace Boatships
         public VoxelHull Hull => hull;
         public ShipFlooding Flooding => flooding;
         public string Status { get; private set; } = "Approach a port to dock.";
+        /// <summary>Raised when the player opens (true) or leaves (false) the shipyard while docked.</summary>
+        public event Action<bool> ShipyardViewChanged;
 
         public void Configure(ArchipelagoWorld generatedWorld, Transform controlledShip,
             ShipArcadeController controller, ShipCustomization shipyard,
@@ -85,8 +88,8 @@ namespace Boatships
                 if (customization != null && !customization.InShipyard)
                 {
                     // "Finish / Sail" in the existing construction panel returns to harbor.
-                    viewingShipyard = false;
                     customization.SetShipyard(true);
+                    SetViewingShipyard(false);
                 }
                 HoldShipStopped();
             }
@@ -128,10 +131,10 @@ namespace Boatships
             }
             DockedPort = nearestPort;
             docked = true;
-            viewingShipyard = false;
             if (customization != null) customization.SetShipyard(true);
             HoldShipStopped();
             Status = "Docked. Use the Store, Tavern or Shipyard, then depart.";
+            SetViewingShipyard(false);
         }
 
         public void Undock()
@@ -143,29 +146,38 @@ namespace Boatships
                 return;
             }
             docked = false;
-            viewingShipyard = false;
             if (customization != null) customization.SetShipyard(false);
             if (movement != null) movement.enabled = true;
             if (weapons != null) weapons.enabled = true;
             Status = "Departed harbor. Safe sailing!";
+            SetViewingShipyard(false);
         }
 
         public void OpenShipyard()
         {
             if (!docked) return;
-            viewingShipyard = true;
             if (customization != null) customization.SetShipyard(true);
             HoldShipStopped();
             Status = "Shipyard construction mode. Press Back to Port to return.";
+            SetViewingShipyard(true);
         }
 
         public void ReturnToPort()
         {
             if (!docked) return;
-            viewingShipyard = false;
             if (customization != null) customization.SetShipyard(true);
             HoldShipStopped();
             Status = "Back at the port services.";
+            SetViewingShipyard(false);
+        }
+
+        /// <summary>The one place the shipyard view changes, so listeners (the dry dock) always hear of it.
+        /// Called after the docking state is settled: a listener may react by changing it again.</summary>
+        private void SetViewingShipyard(bool viewing)
+        {
+            if (viewingShipyard == viewing) return;
+            viewingShipyard = viewing;
+            ShipyardViewChanged?.Invoke(viewing);
         }
 
         public void JumpToPortForTesting()

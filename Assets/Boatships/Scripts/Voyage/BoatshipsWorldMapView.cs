@@ -318,7 +318,7 @@ namespace Boatships
             bool blocked = hud != null && hud.BlockingOverlayOpen;
             bool onMap = travel.Mode == TravelMode.Map;
             mapCanvas.enabled = onMap && !blocked;
-            localCanvas.enabled = !onMap && !blocked && travel.Live && !travel.FirstPersonActive;
+            localCanvas.enabled = !onMap && !blocked && travel.Live && !travel.FirstPersonActive && !travel.InShipyard;
             menuCanvas.enabled = !blocked;
             HandleHotkeys(onMap, blocked);
             if (!onMap)

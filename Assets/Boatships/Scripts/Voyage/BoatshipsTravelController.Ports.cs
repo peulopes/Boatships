@@ -161,6 +161,25 @@ namespace Boatships
         private string SuppliesSummary => economy.LastMessage + "\n\nGold " + economy.Gold + "   Wood " + economy.Wood +
             "   Iron " + economy.Iron + "   Rations " + economy.Rations + "   Spare cannons " + economy.SpareCannons;
 
+        /// <summary>The player is refitting the flagship in the dry dock, which takes the whole screen.</summary>
+        public bool InShipyard => docking != null && docking.ViewingShipyard;
+
+        /// <summary>Moors at the port and opens its shipyard (shown as the dry dock).</summary>
+        private void OpenDryDock(ArchipelagoWorld.IslandSite site)
+        {
+            EnterPort(site);
+            if (docking.IsDocked) docking.OpenShipyard();
+        }
+
+        /// <summary>Editor play-validation helper: the shipwright's "Take her into the dry dock" at the port the
+        /// flagship is docked at.</summary>
+        public bool OpenDryDockForTesting()
+        {
+            if (!Live || !docking.IsDocked) return false;
+            OpenDryDock(docking.DockedPort);
+            return InShipyard;
+        }
+
         private void ShipwrightMenu(ArchipelagoWorld.IslandSite site, string message)
         {
             var options = new List<MapMenuOption>();
@@ -177,7 +196,7 @@ namespace Boatships
                 options.Add(new MapMenuOption(gold == 0 ? "Your hull needs no repairs" : "Repair the hull — " + gold + " gold, " + wood + " wood",
                     () => { economy.RepairShip(docking.Hull, docking.Flooding); ShipwrightMenu(site, economy.LastMessage); },
                     gold > 0 && economy.Gold >= gold && economy.Wood >= wood));
-                options.Add(new MapMenuOption("Open the shipyard (build and refit your ship)", () => EnterPort(site)));
+                options.Add(new MapMenuOption("Take her into the dry dock (refit, arm and paint your ship)", () => OpenDryDock(site)));
                 ShipwrightOptions?.Invoke(site, options, () => ShipwrightMenu(site, null));
                 int taken = economy.CapturedShips().Count;
                 options.Add(new MapMenuOption(taken > 0 ? "Your company's ships — appoint captains or sell (" + taken + ")" :

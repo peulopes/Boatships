@@ -35,13 +35,25 @@ namespace Boatships
             if (hull == null || Time.unscaledTime < nextRefresh) return;
             nextRefresh = Time.unscaledTime + 0.3f;
             if (revision != hull.Revision) { center = hull.LiveCenterOfMass(); revision = hull.Revision; }
-            float volume = hull.RemainingBlocks * Mathf.Pow(hull.Definition.BlockSize, 3f);
-            body.mass = Mathf.Max(1f, volume * 350f + equipment.EquipmentMass);
+            float volume = HullVolume(hull.RemainingBlocks, hull.Definition.BlockSize);
+            body.mass = ShipMass(volume, equipment.EquipmentMass);
             body.centerOfMass = transform.InverseTransformPoint(hull.transform.TransformPoint(center));
-            float load = body.mass / Mathf.Max(1f, volume * 1000f);
+            float load = Load(body.mass, volume);
             movement.HullDraft = Mathf.Clamp((load - 0.35f) * 0.35f, 0f, 0.65f);
-            movement.HullSpeedMultiplier = Mathf.Clamp(1.15f - load * 0.3f, 0.35f, 1f);
+            movement.HullSpeedMultiplier = SpeedForLoad(load);
         }
+
+        /// <summary>Water displaced by a hull's sound blocks, in cubic metres.</summary>
+        public static float HullVolume(int blocks, float blockSize) => blocks * blockSize * blockSize * blockSize;
+
+        /// <summary>A ship's mass in kilograms: her timbers at 350 kg a cubic metre, plus her equipment.</summary>
+        public static float ShipMass(float volume, float equipmentMass) => Mathf.Max(1f, volume * 350f + equipmentMass);
+
+        /// <summary>How laden a hull is: her mass over the water her blocks would displace.</summary>
+        public static float Load(float mass, float volume) => mass / Mathf.Max(1f, volume * 1000f);
+
+        /// <summary>Top-speed multiplier for a load: a heavily laden hull sails slower.</summary>
+        public static float SpeedForLoad(float load) => Mathf.Clamp(1.15f - load * 0.3f, 0.35f, 1f);
 
         public bool Edit(int x, int y, int z, bool add)
         {

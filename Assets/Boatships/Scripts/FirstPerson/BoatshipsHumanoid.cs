@@ -211,6 +211,8 @@ namespace Boatships
 
         /// <summary>The sword arm is posed by its owner (see <see cref="BoatshipsDeckFighter"/>).</summary>
         public bool RightArmPosed { get; set; }
+        /// <summary>The left arm is posed by its owner, for two-handed work (sawing, carrying, caulking).</summary>
+        public bool LeftArmPosed { get; set; }
         /// <summary>Raises the right arm and waves it, e.g. survivors calling for rescue.</summary>
         public bool Waving { get; set; }
 
@@ -259,8 +261,11 @@ namespace Boatships
             if (rightKnee != null) rightKnee.localRotation = Quaternion.Euler(Mathf.Max(0f, -Mathf.Cos(phase)) * 50f * stride, 0f, 0f);
 
             float idle = Mathf.Sin((Time.time + idleOffset) * 1.6f);
-            leftShoulder.localRotation = Quaternion.Euler(swing * armSwing + idle * 2f, 0f, -6f);
-            leftElbow.localRotation = Quaternion.Euler(-12f - 14f * stride, 0f, 0f);
+            if (!LeftArmPosed)
+            {
+                leftShoulder.localRotation = Quaternion.Euler(swing * armSwing + idle * 2f, 0f, -6f);
+                leftElbow.localRotation = Quaternion.Euler(-12f - 14f * stride, 0f, 0f);
+            }
             if (Waving)
             {
                 rightShoulder.localRotation = Quaternion.Euler(0f, 0f, 150f + Mathf.Sin((Time.time + idleOffset) * 7f) * 18f);
