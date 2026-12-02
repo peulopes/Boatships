@@ -45,18 +45,9 @@ namespace Boatships
             "Cheaper stores, fares and ships. Pays well as a purser.",
             "Pirates hesitate to attack you, and every job pays a little more."
         };
-        private static readonly Color[] SailColors =
-        {
-            new Color(0.95f, 0.9f, 0.72f), new Color(0.97f, 0.97f, 0.97f), new Color(0.7f, 0.12f, 0.12f),
-            new Color(0.15f, 0.22f, 0.45f), new Color(0.14f, 0.14f, 0.15f), new Color(0.2f, 0.45f, 0.3f)
-        };
-        private static readonly string[] SailNames = { "Canvas", "White", "Crimson", "Navy blue", "Black", "Green" };
-        private static readonly Color[] FlagColors =
-        {
-            new Color(0.95f, 0.75f, 0.2f), new Color(0.85f, 0.15f, 0.15f), new Color(0.2f, 0.42f, 0.95f),
-            new Color(0.1f, 0.1f, 0.1f), new Color(0.97f, 0.97f, 0.97f), new Color(0.55f, 0.25f, 0.65f)
-        };
-        private static readonly string[] FlagNames = { "Gold", "Red", "Blue", "Black", "White", "Purple" };
+        // The dry dock's paint shop offers the same sailcloths and dyes later on.
+        private static readonly Color[] SailColors = BoatshipsLivery.Colors(BoatshipsLivery.Sailcloths);
+        private static readonly Color[] FlagColors = BoatshipsLivery.Colors(BoatshipsLivery.FlagDyes);
         private static readonly string[] RandomNames =
         {
             "Anne Halyard", "Edmund Reef", "Isla Storm", "Corin Vale", "Mara Blackwood", "Silas Drake",
@@ -280,8 +271,8 @@ namespace Boatships
                 sailMarkers[i].enabled = i == draft.SailColour;
                 flagMarkers[i].enabled = i == draft.FlagColour;
             }
-            sailName.text = "Sails: " + SailNames[draft.SailColour];
-            flagName.text = "Flag: " + FlagNames[draft.FlagColour];
+            sailName.text = "Sails: " + BoatshipsLivery.Sailcloths[draft.SailColour].Name;
+            flagName.text = "Flag: " + BoatshipsLivery.FlagDyes[draft.FlagColour].Name;
             previewSail.color = SailColors[draft.SailColour];
             previewFlag.color = FlagColors[draft.FlagColour];
             RefreshLog();
@@ -332,7 +323,7 @@ namespace Boatships
                     break;
                 case CreationStep.Colours:
                     logTitle.text = "Colours";
-                    logDetail.text = SailNames[draft.SailColour] + " sails under a " + FlagNames[draft.FlagColour].ToLowerInvariant() +
+                    logDetail.text = BoatshipsLivery.Sailcloths[draft.SailColour].Name + " sails under a " + BoatshipsLivery.FlagDyes[draft.FlagColour].Name.ToLowerInvariant() +
                         " flag. Your sloop flies these colours, and so does your marker on the world map.";
                     break;
                 default:
@@ -349,8 +340,8 @@ namespace Boatships
             text.Append("<b>Skills</b>   ");
             for (int i = 0; i < CharacterProfile.SkillCount; i++)
                 text.Append(i > 0 ? "  ·  " : "").Append((CharacterSkill)i).Append(' ').Append(draft.SkillTotal(i));
-            text.Append('\n').Append("<b>Colours</b>   ").Append(SailNames[draft.SailColour]).Append(" sails, ")
-                .Append(FlagNames[draft.FlagColour].ToLowerInvariant()).Append(" flag");
+            text.Append('\n').Append("<b>Colours</b>   ").Append(BoatshipsLivery.Sailcloths[draft.SailColour].Name).Append(" sails, ")
+                .Append(BoatshipsLivery.FlagDyes[draft.FlagColour].Name.ToLowerInvariant()).Append(" flag");
             if (info.HomeReputation > 0) text.Append("\n<b>Standing</b>   +").Append(info.HomeReputation).Append(" at home");
             if (info.NavyReputation < 0)
                 text.Append("\n<color=").Append(BoatshipsUI.WarningOnParchmentHex).Append(">The Royal Navy wants you back in chains (")

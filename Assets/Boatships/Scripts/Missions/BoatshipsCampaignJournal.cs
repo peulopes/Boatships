@@ -4,6 +4,12 @@ namespace Boatships
 {
     public sealed class BoatshipsCampaignJournal : MonoBehaviour
     {
+        /// <summary>Shipyard upgrade categories, as <see cref="UpgradeLevel"/> and <see cref="BuyUpgrade"/> number them.</summary>
+        public const int HullUpgrade = 0, CannonUpgrade = 1, SailUpgrade = 2;
+        public const int MaxUpgradeLevel = 3;
+        /// <summary>What each upgrade level adds: hull strength, cannon damage and top speed, as multiplier steps.</summary>
+        public const float HullStrengthPerLevel = 0.25f, CannonDamagePerLevel = 0.2f, SailSpeedPerLevel = 0.1f;
+
         [SerializeField] private ArchipelagoWorld world;
         [SerializeField] private PortEconomy economy;
         [SerializeField] private PortDocking docking;
@@ -34,9 +40,9 @@ namespace Boatships
             if (world == null || economy.ActiveSeed != world.Seed || Time.time < nextTick) return;
             nextTick = Time.time + 0.5f;
             CampaignProgress progress = economy.Campaign;
-            weapons.UpgradeDamageMultiplier = 1f + progress.cannonLevel * 0.2f + BoatshipsCharacter.GunneryBonus;
-            movement.UpgradeSpeedMultiplier = 1f + progress.sailLevel * 0.1f + BoatshipsCharacter.SailingBonus;
-            player.Hull.HullHealthMultiplier = 1f + progress.hullLevel * 0.25f;
+            weapons.UpgradeDamageMultiplier = 1f + progress.cannonLevel * CannonDamagePerLevel + BoatshipsCharacter.GunneryBonus;
+            movement.UpgradeSpeedMultiplier = 1f + progress.sailLevel * SailSpeedPerLevel + BoatshipsCharacter.SailingBonus;
+            player.Hull.HullHealthMultiplier = 1f + progress.hullLevel * HullStrengthPerLevel;
             int factionReputation = FactionIndex() == 0 ? progress.merchantReputation :
                 FactionIndex() == 1 ? progress.navyReputation : progress.freePortReputation;
             economy.TradingDiscount = docking.IsDocked ?
@@ -154,21 +160,31 @@ namespace Boatships
             int level = UpgradeLevel(category);
             string name = category == 0 ? "Hull materials" : category == 1 ? "Cannon damage" : "Sails";
             int next = level + 1;
-            return name + " Lv " + level + (level >= 3 ? " — Maximum" :
-                " → " + next + " | " + (80 * next) + " gold, " + (4 * next) + " wood, " + (2 * next) +
-                " iron | Reputation " + ((next - 1) * 20));
+            UpgradeCost(next, out int gold, out int wood, out int iron, out int reputation);
+            return name + " Lv " + level + (level >= MaxUpgradeLevel ? " — Maximum" :
+                " → " + next + " | " + gold + " gold, " + wood + " wood, " + iron +
+                " iron | Reputation " + reputation);
         }
 
-        private int UpgradeLevel(int category) => category == 0 ? economy.Campaign.hullLevel :
+        /// <summary>The level (0 to <see cref="MaxUpgradeLevel"/>) of a hull, cannon or sail upgrade.</summary>
+        public int UpgradeLevel(int category) => category == 0 ? economy.Campaign.hullLevel :
             category == 1 ? economy.Campaign.cannonLevel : economy.Campaign.sailLevel;
+
+        /// <summary>The price of an upgrade level and the reputation a captain needs to be offered it.</summary>
+        public static void UpgradeCost(int level, out int gold, out int wood, out int iron, out int reputation)
+        {
+            gold = 80 * level; wood = 4 * level; iron = 2 * level;
+            reputation = (level - 1) * 20;
+        }
 
         public void BuyUpgrade(int category)
         {
             if (category < 0 || category > 2 || !docking.IsDocked) { Status = "Dock to buy upgrades."; return; }
             int next = UpgradeLevel(category) + 1;
-            if (next > 3 || economy.Campaign.reputation < (next - 1) * 20)
+            UpgradeCost(next, out int gold, out int wood, out int iron, out int reputation);
+            if (next > MaxUpgradeLevel || economy.Campaign.reputation < reputation)
             { Status = "Maximum upgrade reached, or more reputation required."; return; }
-            bool bought = economy.TrySpend(80 * next, 4 * next, 2 * next, () =>
+            bool bought = economy.TrySpend(gold, wood, iron, () =>
             {
                 if (category == 0) economy.Campaign.hullLevel = next;
                 else if (category == 1) economy.Campaign.cannonLevel = next;

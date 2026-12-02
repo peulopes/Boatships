@@ -61,6 +61,9 @@ namespace Boatships
         /// <summary>What the harbour services' way ashore is called (where it leads), or null when there is none.</summary>
         public string ShoreLeaveLabel => !CanGoAshore ? null : resumeBuilding.HasValue ? BackInsideLabels[(int)resumeBuilding.Value] : GoAshoreLabel;
 
+        /// <summary>The destination when the shipyard was opened from a building, or null for the harbour.</summary>
+        public string ShipyardShoreLeaveLabel => shipyardFromShore ? ShoreLeaveLabel : null;
+
         /// <summary>Port → Town: back ashore from the harbour services (the shipyard included), inside the building
         /// the player went aboard from if there was one, otherwise on the pier.</summary>
         public void GoAshore()
@@ -91,8 +94,8 @@ namespace Boatships
             if (Mode != TravelMode.Port) return;
             resumeBuilding = building; resumeDoorstep = doorstep; resumeTown = fromTown;
             if (!openShipyard) return;
-            docking.OpenShipyard();
             shipyardFromShore = building.HasValue;
+            docking.OpenShipyard();
         }
 
         private void ClearResume() { resumeBuilding = null; resumeTown = null; shipyardFromShore = false; }
