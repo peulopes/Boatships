@@ -1,4 +1,6 @@
+using System;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace Boatships
@@ -31,11 +33,28 @@ namespace Boatships
         private readonly Button[] actionButtons = new Button[4];
         private readonly Text[] actionLabels = new Text[4];
         private float nextRefresh;
+        private Button shoreButton;
+        private Button shipyardBackButton;
+        private Func<string> shoreLabel;
+        private Action goAshore;
+        private Func<bool> shipyardLeadsAshore;
+        private string shownShoreLabel;
+        private bool shipyardBackShowsShore;
 
         public void Configure(PortDocking port, PortEconomy portEconomy)
         {
             docking = port;
             economy = portEconomy;
+        }
+
+        /// <summary>Offers a way back ashore in the footer (and on Tab). <paramref name="label"/> names where it leads,
+        /// or returns null while there is no shore to go to. When <paramref name="shipyardAshore"/> is true the
+        /// shipyard was opened straight from ashore, so its back button goes there too.</summary>
+        public void BindShoreLeave(Func<string> label, Action leave, Func<bool> shipyardAshore)
+        {
+            shoreLabel = label;
+            goAshore = leave;
+            shipyardLeadsAshore = shipyardAshore;
         }
 
         public void BindMissions(PortMissions board, Text tracker, Button jump)
@@ -72,7 +91,15 @@ namespace Boatships
             }
             Bind("PortOverlay/Content/FooterRow/OpenShipyard", () => docking.OpenShipyard());
             Bind("PortOverlay/Content/FooterRow/DepartButton", () => docking.Undock());
-            Bind("ShipyardReturnPanel/BackButton", () => docking.ReturnToPort());
+            Transform footer = transform.Find("PortOverlay/Content/FooterRow");
+            if (footer != null)
+            {
+                shoreButton = BoatshipsUI.Button("Go ashore  [Tab]", footer, GoAshore, 64f, 21);
+                shoreButton.name = "ShoreButton";
+                shoreButton.transform.SetAsFirstSibling();
+                shoreButton.gameObject.SetActive(false);
+            }
+            shipyardBackButton = Bind("ShipyardReturnPanel/BackButton", LeaveShipyard);
             for (int i = 0; i < actionButtons.Length; ++i)
             {
                 int selected = i;
@@ -125,7 +152,13 @@ namespace Boatships
             Transform content = overlay != null ? overlay.transform.Find("Content") : null;
             Image card = content != null ? content.GetComponent<Image>() : null;
             if (card != null) { card.color = BoatshipsUI.Panel; BoatshipsUI.Frame(card.gameObject, 2f); }
-            if (headingText != null) headingText.color = BoatshipsUI.Title;
+            Image dim = overlay != null ? overlay.GetComponent<Image>() : null;
+            if (dim != null) dim.color = BoatshipsUI.Dim;
+            if (headingText != null) { headingText.color = BoatshipsUI.Title; headingText.font = BoatshipsUI.HeadingFont; }
+            if (accountText != null) accountText.color = BoatshipsUI.Title;
+            if (messageText != null) messageText.color = BoatshipsUI.Muted;
+            Image back = shipyardReturn != null ? shipyardReturn.GetComponent<Image>() : null;
+            if (back != null) back.color = new Color(0f, 0f, 0f, 0f); // the button is the panel
         }
 
         private GameObject Find(string path)
@@ -152,9 +185,49 @@ namespace Boatships
 
         private void Update()
         {
+            Keyboard keyboard = Keyboard.current;
+            if (keyboard != null && keyboard.tabKey.wasPressedThisFrame && shoreButton != null && shoreButton.gameObject.activeInHierarchy &&
+                BoatshipsUIModals.GameplayKeys)
+                GoAshore();
             if (Time.unscaledTime < nextRefresh) return;
             nextRefresh = Time.unscaledTime + 0.15f;
             Refresh(false);
+        }
+
+        private void GoAshore()
+        {
+            if (docking == null || !docking.IsDocked || goAshore == null) return;
+            goAshore();
+            Refresh(true);
+        }
+
+        /// <summary>The shipyard's back button: one step back to wherever the shipyard was opened from.</summary>
+        private void LeaveShipyard()
+        {
+            if (ShipyardLeadsAshore) GoAshore();
+            else docking.ReturnToPort();
+        }
+
+        private bool ShipyardLeadsAshore => shipyardLeadsAshore != null && shipyardLeadsAshore() && shoreLabel != null && shoreLabel() != null;
+
+        /// <summary>Shows the way ashore while there is one, named for where it leads.</summary>
+        private void RefreshShoreLeave(bool servicesShown, bool shipyardShown)
+        {
+            if (shipyardShown && shipyardBackButton != null)
+            {
+                bool ashore = ShipyardLeadsAshore;
+                if (ashore != shipyardBackShowsShore)
+                {
+                    shipyardBackShowsShore = ashore;
+                    BoatshipsUI.SetButton(shipyardBackButton, ashore ? shoreLabel() : "Back to Port", true);
+                }
+            }
+            if (shoreButton == null) return;
+            string label = servicesShown && shoreLabel != null ? shoreLabel() : null;
+            SetVisible(shoreButton.gameObject, label != null);
+            if (label == null || label == shownShoreLabel) return;
+            shownShoreLabel = label;
+            BoatshipsUI.SetButton(shoreButton, label + "  [Tab]", true);
         }
 
         private void Refresh(bool force)
@@ -166,6 +239,7 @@ namespace Boatships
             SetVisible(vicinityPanel, !docked && docking.HasPort && (docking.CanDock || docking.DistanceToPort < 150f));
             SetVisible(overlay, docked && !shipyard);
             SetVisible(shipyardReturn, shipyard);
+            RefreshShoreLeave(docked && !shipyard, shipyard);
             if (missions != null)
             {
                 SetVisible(missionTracker.transform.parent.gameObject, missions.ShowTracker);
@@ -175,14 +249,14 @@ namespace Boatships
             if (vicinityPanel != null && nearbyText != null)
             {
                 string name = docking.HasPort ?
-                    "Port " + docking.NearestPort.Cell.x + "," + docking.NearestPort.Cell.y : "No port";
+                    BoatshipsNames.Island(docking.NearestPort) : "No port";
                 nearbyText.text = name + "  —  " + docking.DistanceToPort.ToString("0") + " m\n" +
                     (docking.CanDock ? "Ready to dock" : "Sail closer to dock");
             }
             if (dockButton != null) dockButton.interactable = docking.CanDock;
             if (!docked || shipyard) return;
             if (headingText != null)
-                headingText.text = "HARBOR — " + docking.DockedPort.Cell.x + "," + docking.DockedPort.Cell.y;
+                headingText.text = "HARBOUR — " + BoatshipsNames.Island(docking.DockedPort);
             if (accountText != null)
                 accountText.text = "Gold " + economy.Gold + "  |  Wood " + economy.Wood +
                     "  |  Iron " + economy.Iron + "  |  Rations " + economy.Rations +

@@ -93,7 +93,7 @@ namespace Boatships
             ApplyLoadout();
             if (movement != null) movement.CargoSpeedMultiplier = SpeedFactor;
             Keyboard keyboard = Keyboard.current;
-            if (keyboard != null && keyboard.iKey.wasPressedThisFrame && travel.Live && !view.MenuOpen && !BoatshipsUI.Typing &&
+            if (keyboard != null && keyboard.iKey.wasPressedThisFrame && travel.Live && BoatshipsUIModals.GameplayKeys &&
                 !BoatshipsDebugMenu.IsOpen && !travel.FirstPersonActive)
                 InventoryMenu(null);
         }
@@ -291,12 +291,13 @@ namespace Boatships
             if (!Ready) return;
             ItemDef weapon = Weapon;
             string body =
-                "<color=#F2D99E>Equipped</color>\n" +
+                "<b>Equipped</b>\n" +
                 "Weapon: " + weapon.Name + "  (damage ×" + weapon.Damage.ToString("0.00") + ", reach ×" + weapon.Reach.ToString("0.00") + ", speed ×" + weapon.Speed.ToString("0.00") + ")\n" +
                 "Armour: " + (Armor != null ? Armor.Name : "none") + "   Helmet: " + (Helmet != null ? Helmet.Name : "none") +
                 "   Health " + MaxHealth + "\n\n" +
-                "<color=#F2D99E>Bag</color>\n" + Describe(state.bag, "Empty.") + "\n\n" +
-                "<color=#F2D99E>Ship's hold</color>  " + Used + " / " + Capacity + (Used > Capacity ? "  <color=#FF7A6A>OVERLOADED — the fleet sails slower</color>" : "") + "\n" +
+                "<b>Bag</b>\n" + Describe(state.bag, "Empty.") + "\n\n" +
+                "<b>Ship's hold</b>  " + Used + " / " + Capacity + (Used > Capacity ? "  <color=" + BoatshipsUI.WarningOnParchmentHex +
+                    "><b>OVERLOADED — the fleet sails slower</b></color>" : "") + "\n" +
                 "Supplies: wood " + economy.Wood + ", iron " + economy.Iron + ", rations " + economy.Rations + ", spare cannons " + economy.SpareCannons + "\n" +
                 "Cargo: " + Describe(state.cargo, "none");
             var options = new List<MapMenuOption>();

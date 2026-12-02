@@ -6,10 +6,20 @@ namespace Boatships
 {
     /// <summary>Walking a town in first person: its streets, and the buildings that can be entered (each built in its
     /// own scene by <see cref="BoatshipsInteriors"/> and filled from campaign data, one person per service, as in
-    /// Mount &amp; Blade). The mode stays Town throughout; leaving the town closes any open interior.</summary>
+    /// Mount &amp; Blade). The mode stays Town throughout; leaving the town closes any open interior.
+    /// Every exit leads one step back to where the player came from:
+    /// <code>
+    /// building ──Tab / its door──▶ street ──Tab──▶ the town's menu ──Leave town──▶ world map
+    /// harbour office / shipwright ──harbour services──▶ Port (ship docked) ──Go ashore──▶ back inside that building
+    /// </code></summary>
     public sealed partial class BoatshipsTravelController
     {
         private const int RecruitsOffered = 3;
+        private const string LeaveStreetsLabel = "To the town menu";
+        private const string StepOutsideLabel = "Step outside";
+        private const string GoAshoreLabel = "Go ashore";
+        private static readonly string[] BackInsideLabels =
+            { "Back to the tavern", "Back to the store", "Back to the shipwright's", "Back to the harbour office", GoAshoreLabel };
         private static readonly Color BarkeepShirt = new Color(0.85f, 0.82f, 0.74f);
         private static readonly Color ShopkeeperShirt = new Color(0.36f, 0.46f, 0.38f);
         private static readonly Color MerchantShirt = new Color(0.55f, 0.25f, 0.42f);
@@ -25,10 +35,87 @@ namespace Boatships
         private readonly List<FpsInteractable> streetDoors = new List<FpsInteractable>();
         // Steps back out onto the street from the building the player is in; null on the street.
         private Action leaveBuilding;
+        // The building the player is in, and the street spot outside its door; null on the street.
+        private TownService? currentBuilding;
+        private Vector3 currentDoorstep;
+        // The building the player went aboard from (harbour services, the shipyard): Go ashore returns them inside it.
+        private TownService? resumeBuilding;
+        private Vector3 resumeDoorstep;
+        private BoatshipsTown resumeTown;
+        // The shipyard was opened straight from a building ashore, so leaving it goes back there.
+        private bool shipyardFromShore;
 
         public void BindInteriors(BoatshipsInteriors rooms) => interiors = rooms;
 
+        /// <summary>Lets the harbour services screen offer the way back ashore (see <see cref="GoAshore"/>).</summary>
+        public void BindPortServices(PortDemoUI services)
+        {
+            if (services != null) services.BindShoreLeave(() => ShoreLeaveLabel, GoAshore, () => shipyardFromShore);
+        }
+
         private bool CanEnterBuildings => interiors != null && fps != null && activeTown != null;
+
+        private bool CanGoAshore => Mode == TravelMode.Port && hasLocalIsland && fps != null && town != null && !OnJob &&
+            (flooding == null || !flooding.IsSinking);
+
+        /// <summary>What the harbour services' way ashore is called (where it leads), or null when there is none.</summary>
+        public string ShoreLeaveLabel => !CanGoAshore ? null : resumeBuilding.HasValue ? BackInsideLabels[(int)resumeBuilding.Value] : GoAshoreLabel;
+
+        /// <summary>Port → Town: back ashore from the harbour services (the shipyard included), inside the building
+        /// the player went aboard from if there was one, otherwise on the pier.</summary>
+        public void GoAshore()
+        {
+            if (!CanGoAshore) return;
+            ArchipelagoWorld.IslandSite site = localIsland;
+            TownService? building = resumeBuilding;
+            Vector3 doorstep = resumeDoorstep;
+            BoatshipsTown fromTown = resumeTown;
+            ClearResume();
+            if (docking.ViewingShipyard) docking.ReturnToPort();
+            EnterTown(site, !building.HasValue);
+            // Only the same town has the same street: a stand-in town replaced by the streamed island starts at its pier.
+            if (!building.HasValue || Mode != TravelMode.Town || activeTown != fromTown) return;
+            fps.TeleportGround(doorstep, FacingToPlaza(doorstep));
+            TownService(building.Value);
+        }
+
+        /// <summary>From a building to the harbour services aboard the docked ship (or straight into the shipyard),
+        /// remembering the building so Go ashore returns there.</summary>
+        private void GoAboard(ArchipelagoWorld.IslandSite site, bool openShipyard)
+        {
+            bool fromBuilding = Mode == TravelMode.Town && currentBuilding.HasValue && activeTown != null;
+            TownService? building = fromBuilding ? currentBuilding : null;
+            Vector3 doorstep = currentDoorstep;
+            BoatshipsTown fromTown = fromBuilding ? activeTown : null;
+            EnterPort(site);
+            if (Mode != TravelMode.Port) return;
+            resumeBuilding = building; resumeDoorstep = doorstep; resumeTown = fromTown;
+            if (!openShipyard) return;
+            docking.OpenShipyard();
+            shipyardFromShore = building.HasValue;
+        }
+
+        private void ClearResume() { resumeBuilding = null; resumeTown = null; shipyardFromShore = false; }
+
+        /// <summary>Editor play-validation helper: from inside the harbour office or shipwright's, goes aboard for the
+        /// harbour services (or the shipyard) as the harbour master's or shipwright's menu does.</summary>
+        public bool GoAboardForTesting(bool openShipyard)
+        {
+            if (Mode != TravelMode.Town || !currentBuilding.HasValue) return false;
+            GoAboard(townSite, openShipyard);
+            return Mode == TravelMode.Port && (!openShipyard || docking.ViewingShipyard);
+        }
+
+        /// <summary>The building the player is inside, if any (play validation).</summary>
+        public TownService? CurrentBuilding => Mode == TravelMode.Town ? currentBuilding : null;
+
+        /// <summary>Editor play-validation helper: Tab on the street, back to the town's menu.</summary>
+        public bool LeaveStreetsForTesting()
+        {
+            if (Mode != TravelMode.Town || leaveBuilding != null) return false;
+            LeaveStreets();
+            return Mode == TravelMode.Map && view.MenuOpen;
+        }
 
         /// <summary>Editor play-validation helper: uses a town door (tavern, store, shipwright) from the street.</summary>
         public bool VisitBuildingForTesting(Boatships.TownService service)
@@ -46,34 +133,51 @@ namespace Boatships
             return Mode == TravelMode.Town && (interiors == null || !interiors.IsOpen);
         }
 
-        /// <summary>Puts the player on the town's streets, with its doors to use and Tab to leave.</summary>
+        /// <summary>Puts the player on the town's streets, with its doors to use; Tab goes back to the town's menu.</summary>
         private void WalkStreets(Vector3 spawn, float facing)
         {
             leaveBuilding = null;
+            currentBuilding = null;
             fps.BeginGround(spawn, facing);
             foreach (FpsInteractable door in streetDoors) fps.AddInteractable(door);
-            fps.SetExit("Leave town", () => ReturnToMap(false));
+            fps.SetExit(LeaveStreetsLabel, LeaveStreets);
             fps.SetStatus(BoatshipsNames.Island(townSite));
         }
 
-        /// <summary>Puts the player inside a building that has just been opened; its door leads back to where they came in.</summary>
-        private void WalkInside(InteriorLayout layout, Vector3 doorstep, string building)
+        /// <summary>Puts the player inside a building that has just been opened. Its door and Tab both step back out
+        /// onto the street where they came in.</summary>
+        private void WalkInside(InteriorLayout layout, Vector3 doorstep, TownService building, string buildingName)
         {
+            currentBuilding = building;
+            currentDoorstep = doorstep;
             leaveBuilding = () => LeaveInterior(doorstep);
             layout.Exit.Use = leaveBuilding;
             fps.BeginGround(layout.Spawn, layout.Facing);
             foreach (FpsInteractable item in layout.Interactables) fps.AddInteractable(item);
-            fps.SetExit("Leave town", () => ReturnToMap(false));
-            fps.SetStatus(BoatshipsNames.Island(townSite) + " — " + building);
+            fps.SetExit(StepOutsideLabel, leaveBuilding);
+            fps.SetStatus(BoatshipsNames.Island(townSite) + " — " + buildingName);
         }
 
         /// <summary>Back out onto the street at the door the player came in by, facing the square.</summary>
         private void LeaveInterior(Vector3 doorstep)
         {
             if (interiors != null) interiors.Close();
-            Vector2 toPlaza = activeTown != null ? activeTown.Plaza - new Vector2(doorstep.x, doorstep.z) : Vector2.zero;
-            float facing = toPlaza.sqrMagnitude > 0.01f ? Mathf.Atan2(toPlaza.x, toPlaza.y) * Mathf.Rad2Deg : 0f;
-            WalkStreets(doorstep, facing);
+            WalkStreets(doorstep, FacingToPlaza(doorstep));
+        }
+
+        private float FacingToPlaza(Vector3 from)
+        {
+            Vector2 toPlaza = activeTown != null ? activeTown.Plaza - new Vector2(from.x, from.z) : Vector2.zero;
+            return toPlaza.sqrMagnitude > 0.01f ? Mathf.Atan2(toPlaza.x, toPlaza.y) * Mathf.Rad2Deg : 0f;
+        }
+
+        /// <summary>Tab on the street: out of the scene to the town's menu, as leaving a settlement does in Mount &amp;
+        /// Blade. The world map is one more step ("Leave town" in that menu).</summary>
+        private void LeaveStreets()
+        {
+            ArchipelagoWorld.IslandSite site = townSite;
+            ReturnToMap(false);
+            if (Mode == TravelMode.Map) TownMenu(site, null);
         }
 
         // ───────────────────────────── The tavern ─────────────────────────────
@@ -86,7 +190,7 @@ namespace Boatships
             ArchipelagoWorld.IslandSite site = townSite;
             var barkeep = new InteriorPerson { Prompt = "Talk to the barkeep", Shirt = BarkeepShirt, Hat = HumanoidHat.None, Use = () => TavernMenu(site, null) };
             Vector3 doorstep = fps.FeetPosition;
-            WalkInside(interiors.OpenTavern(site, barkeep, Recruits(site)), doorstep, "the tavern");
+            WalkInside(interiors.OpenTavern(site, barkeep, Recruits(site)), doorstep, Boatships.TownService.Tavern, "the tavern");
         }
 
         private List<InteriorPerson> Recruits(ArchipelagoWorld.IslandSite site)
@@ -130,7 +234,7 @@ namespace Boatships
         /// sells arms and buys treasure (both need the hold and bag to be loaded).</summary>
         private void EnterStore()
         {
-            if (!CanEnterBuildings) { StoreMenu(townSite); return; }
+            if (!CanEnterBuildings) { StoreMenu(townSite, null); return; }
             ArchipelagoWorld.IslandSite site = townSite;
             var shopkeeper = new InteriorPerson { Prompt = "Talk to the shopkeeper (ship's supplies)", Shirt = ShopkeeperShirt, Hat = HumanoidHat.None, Use = () => SuppliesMenu(site) };
             InteriorPerson merchant = null, armourer = null;
@@ -140,7 +244,7 @@ namespace Boatships
                 armourer = new InteriorPerson { Prompt = "Talk to the armourer (weapons and armour)", Shirt = ArmourerShirt, Hat = HumanoidHat.None, Use = () => inventory.ArmourerMenu(site, null) };
             }
             Vector3 doorstep = fps.FeetPosition;
-            WalkInside(interiors.OpenStore(site, shopkeeper, merchant, armourer), doorstep, "the store");
+            WalkInside(interiors.OpenStore(site, shopkeeper, merchant, armourer), doorstep, Boatships.TownService.Store, "the store");
         }
 
         // ───────────────────────────── The shipwright ─────────────────────────────
@@ -156,7 +260,7 @@ namespace Boatships
                 ? new InteriorPerson { Prompt = "Talk to the prize agent (your company's ships)", Shirt = AgentShirt, Hat = HumanoidHat.Tricorn, Use = () => CompanyMenu(null) }
                 : null;
             Vector3 doorstep = fps.FeetPosition;
-            WalkInside(interiors.OpenShipwright(site, shipwright, agent), doorstep, "the shipwright's");
+            WalkInside(interiors.OpenShipwright(site, shipwright, agent), doorstep, Boatships.TownService.Shipwright, "the shipwright's");
         }
 
         // ───────────────────────────── The harbour office ─────────────────────────────
@@ -176,7 +280,7 @@ namespace Boatships
             InteriorPerson clerk = character.OwnsShip ? null
                 : new InteriorPerson { Prompt = "Talk to the shipping clerk (book passage)", Shirt = ClerkShirt, Hat = HumanoidHat.None, Use = () => PassageMenu(site, null) };
             Vector3 doorstep = fps.FeetPosition;
-            WalkInside(interiors.OpenHarbourOffice(site, harbourMaster, clerk, sergeant), doorstep, "the harbour office");
+            WalkInside(interiors.OpenHarbourOffice(site, harbourMaster, clerk, sergeant), doorstep, Boatships.TownService.Harbor, "the harbour office");
         }
     }
 }

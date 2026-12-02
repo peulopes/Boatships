@@ -163,8 +163,9 @@ namespace Boatships
             if (trajectoryLine != null) trajectoryLine.enabled = enabledForCombat;
             if (!enabledForCombat) return;
 
-            // On foot (boarding fights, towns) Space jumps and Tab leaves, so the ship's guns ignore the keyboard.
-            Keyboard kb = BoatshipsFirstPerson.OnFoot || BoatshipsUI.Typing ? null : Keyboard.current;
+            // On foot (boarding fights, towns) Space jumps and Tab leaves, so the ship's guns ignore the keyboard; so
+            // they do while a menu is open (Space must not fire a broadside behind a prize or story menu).
+            Keyboard kb = BoatshipsFirstPerson.OnFoot || !BoatshipsUIModals.GameplayKeys ? null : Keyboard.current;
             if (kb != null)
             {
                 if (kb.digit1Key.wasPressedThisFrame) SelectGroup(1);

@@ -15,7 +15,6 @@ namespace Boatships
     {
         private BoatshipsMobilePresentation presentation;
         private BoatshipsCampaignHUD hud;
-        private BoatshipsWorldMapView view;
         private BoatshipsTravelController travel;
         private PortDocking docking;
         private PortEconomy economy;
@@ -35,10 +34,10 @@ namespace Boatships
         private bool crewOpen;
         private float nextRefresh;
 
-        public void Configure(BoatshipsMobilePresentation mobile, BoatshipsCampaignHUD campaign, BoatshipsWorldMapView mapView,
+        public void Configure(BoatshipsMobilePresentation mobile, BoatshipsCampaignHUD campaign,
             BoatshipsTravelController controller, PortDocking port, PortEconomy account, GameObject ship)
         {
-            presentation = mobile; hud = campaign; view = mapView; travel = controller; docking = port; economy = account;
+            presentation = mobile; hud = campaign; travel = controller; docking = port; economy = account;
             weapons = ship.GetComponent<WeaponGroupCombat>();
             flagship = ship.GetComponent<ShipCombatTarget>();
             flooding = ship.GetComponent<ShipFlooding>();
@@ -61,11 +60,10 @@ namespace Boatships
 
         private void BuildStatusCard(RectTransform root)
         {
-            Image card = BoatshipsUI.FramedPanel("Ship Status", root, Vector2.zero, new Vector2(16f, 16f), new Vector2(330f, 126f));
+            Image card = BoatshipsUI.FramedPanel("Ship Status", root, Vector2.zero, new Vector2(16f, 16f), new Vector2(340f, 140f));
             card.raycastTarget = false;
             statusCard = card.gameObject;
-            Text title = BoatshipsUI.Label("FLAGSHIP", card.transform, 17);
-            title.color = BoatshipsUI.Title;
+            Text title = BoatshipsUI.Heading("FLAGSHIP", card.transform, 17, TextAnchor.MiddleLeft);
             BoatshipsUI.Anchor(title.rectTransform, 0.05f, 0.74f, 0.95f, 0.96f);
             hullFill = Bar(card.transform, "Hull", 0.5f, new Color(0.45f, 0.62f, 0.3f), out hullText, out _);
             floodFill = Bar(card.transform, "Water", 0.27f, new Color(0.25f, 0.45f, 0.7f), out floodText, out floodImage);
@@ -102,8 +100,8 @@ namespace Boatships
             VerticalLayoutGroup column = BoatshipsUI.Column(panel.rectTransform, 8f, 10);
             column.childForceExpandHeight = false;
             panel.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            Text title = BoatshipsUI.FixedLabel("CREW  —  P to close", panel.transform, 20, 30f);
-            title.color = BoatshipsUI.Title;
+            Text title = BoatshipsUI.Heading("CREW  —  P to close", panel.transform, 20, TextAnchor.MiddleLeft);
+            title.gameObject.AddComponent<LayoutElement>().preferredHeight = 30f;
             Adopt(roster, panel.transform, 235f);
             Adopt(progression, panel.transform, 224f);
             drawer.SetActive(false);
@@ -125,7 +123,7 @@ namespace Boatships
             foreach (Text text in owner.GetComponentsInChildren<Text>(true))
             {
                 if (text.color == Color.white) text.color = BoatshipsUI.TextColor;
-                text.fontSize = Mathf.Min(text.fontSize, 18);
+                text.fontSize = Mathf.Clamp(text.fontSize, BoatshipsUI.MinFontSize, 18);
             }
             owner.gameObject.SetActive(true);
         }
@@ -143,8 +141,8 @@ namespace Boatships
             if (statusCard == null) return;
             bool sailing = Sailing;
             Keyboard keyboard = Keyboard.current;
-            if (sailing && keyboard != null && keyboard.pKey.wasPressedThisFrame && !BoatshipsUI.Typing &&
-                !BoatshipsDebugMenu.IsOpen && (view == null || !view.MenuOpen))
+            if (sailing && keyboard != null && keyboard.pKey.wasPressedThisFrame && BoatshipsUIModals.GameplayKeys &&
+                !BoatshipsDebugMenu.IsOpen)
                 ToggleCrew();
             if (statusCard.activeSelf != sailing) statusCard.SetActive(sailing);
             bool showCrew = sailing && crewOpen;

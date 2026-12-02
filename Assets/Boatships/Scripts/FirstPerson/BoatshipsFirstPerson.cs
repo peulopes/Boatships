@@ -107,6 +107,9 @@ namespace Boatships
         private Action exitAction;
         private string status = "";
         private readonly List<RaycastResult> uiHits = new List<RaycastResult>();
+        private bool inputLastFrame;
+        private bool relockWhenInputReturns;
+        private int capturedFrame = -1;
 
         private Canvas hudCanvas;
         private Button exitButton;
@@ -165,6 +168,14 @@ namespace Boatships
 
         public bool OnDeck(VoxelHull hull) => mode == Mode.Deck && deck != null && deck.Hull == hull;
         public void SetStatus(string text) => status = text ?? "";
+
+        /// <summary>Editor play-validation helper: leaves the scene as Tab or the exit button would. False if there is no exit.</summary>
+        public bool UseExitForTesting()
+        {
+            if (exitAction == null) return false;
+            exitAction();
+            return true;
+        }
         public void SetExit(string label, Action action)
         {
             exitAction = action;
@@ -234,6 +245,7 @@ namespace Boatships
 
         public void BeginGround(Vector3 position, float facing)
         {
+            bool captured = Active && Cursor.lockState == CursorLockMode.Locked;
             End();
             mode = Mode.Ground;
             deck = null;
@@ -243,10 +255,12 @@ namespace Boatships
             rig.transform.position = position;
             controller.enabled = true;
             Activate();
+            KeepCursorCapture(captured);
         }
 
         public void BeginDeck(VoxelHull hull, Vector3 local, float facing)
         {
+            bool captured = Active && Cursor.lockState == CursorLockMode.Locked;
             End();
             deck = DeckSpace.Create(hull);
             if (deck == null) return;
@@ -254,6 +268,7 @@ namespace Boatships
             deckLocal = deck.Constrain(local, local);
             yaw = facing; pitch = 0f; verticalSpeed = 0f; hop = 0f;
             Activate();
+            KeepCursorCapture(captured);
         }
 
         /// <summary>Climbs (or swings) across to another ship's deck without ending the session.</summary>
@@ -321,7 +336,15 @@ namespace Boatships
             hudCanvas.gameObject.SetActive(false);
             if (gameplayCanvas != null) gameplayCanvas.enabled = gameplayCanvasWasEnabled;
             if (docking != null) docking.KeyboardShortcuts = true;
+            relockWhenInputReturns = false;
             Cursor.lockState = CursorLockMode.None; Cursor.visible = true;
+        }
+
+        /// <summary>Moving to another room or deck restarts the session; a captured mouse stays captured across it.</summary>
+        private void KeepCursorCapture(bool wasCaptured)
+        {
+            if (!wasCaptured || Application.isMobilePlatform) return;
+            Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false;
         }
 
         private void Activate()
@@ -418,8 +441,12 @@ namespace Boatships
                 revived = null;
                 onRevive?.Invoke();
             }
-            bool input = !blocked && !menu && Time.timeScale > 0f && Alive && !KnockedOut && !Crossing;
+            bool input = !blocked && !menu && BoatshipsUIModals.GameplayKeys && Time.timeScale > 0f && Alive && !KnockedOut && !Crossing;
+            // The frame a menu closes, the click or number key that closed it belongs to the menu, not to the game.
+            bool resumed = input && !inputLastFrame;
+            inputLastFrame = input;
             UpdateCursor(input);
+            if (resumed) input = false;
             if (mode == Mode.Deck && (deck == null || !deck.Valid)) { End(); return; }
             UpdateCrashLurch(Time.deltaTime);
 
@@ -495,7 +522,8 @@ namespace Boatships
                     if (Mathf.Abs(scroll) > 0.01f)
                         SelectWeapon(Weapon == HandWeapon.Cutlass ? HandWeapon.Pistol : HandWeapon.Cutlass);
                 }
-                bool click = mouse != null && Cursor.lockState == CursorLockMode.Locked && mouse.leftButton.wasPressedThisFrame;
+                bool click = mouse != null && Cursor.lockState == CursorLockMode.Locked && mouse.leftButton.wasPressedThisFrame &&
+                    Time.frameCount != capturedFrame;
                 if (click) Attack();
             }
             UpdateHud();
@@ -724,12 +752,27 @@ namespace Boatships
 
         // ───────────────────────────── Input ─────────────────────────────
 
+        /// <summary>A menu frees the mouse and, if it was captured, captures it again when the menu closes, so the player
+        /// walks on without clicking first. Esc on its own just frees it; a click on the world captures it.</summary>
         private void UpdateCursor(bool input)
         {
             if (Application.isMobilePlatform) return;
             Mouse mouse = Mouse.current;
             Keyboard keyboard = Keyboard.current;
-            if (!input || (keyboard != null && keyboard.escapeKey.wasPressedThisFrame))
+            if (!input)
+            {
+                if (Cursor.lockState == CursorLockMode.None) return;
+                relockWhenInputReturns = Cursor.lockState == CursorLockMode.Locked;
+                Cursor.lockState = CursorLockMode.None; Cursor.visible = true;
+                return;
+            }
+            if (relockWhenInputReturns)
+            {
+                relockWhenInputReturns = false;
+                Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false;
+                return;
+            }
+            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
             {
                 if (Cursor.lockState != CursorLockMode.None) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
                 return;
@@ -738,6 +781,7 @@ namespace Boatships
                 !OverUI(mouse.position.ReadValue()))
             {
                 Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false;
+                capturedFrame = Time.frameCount; // this click only captures the mouse; it does not also attack
             }
         }
 

@@ -7,6 +7,9 @@ namespace Boatships
     /// <summary>Port arrival menus and the first-person town's services (tavern, store, shipwright, harbour master).</summary>
     public sealed partial class BoatshipsTravelController
     {
+        /// <summary>Ends a conversation with someone in town: the player stays where they stand.</summary>
+        private const string FarewellLabel = "Farewell";
+
         // ───────────────────────────── Arrival menus ─────────────────────────────
 
         private void Arrive(ArchipelagoWorld.IslandSite site, string prefix)
@@ -41,7 +44,7 @@ namespace Boatships
                     () => BuyShip(site), economy.Gold >= price));
             }
             if (inventory != null && inventory.Ready)
-                options.Add(new MapMenuOption("Market and armourer (trade goods, weapons, armour)", () => StoreMenu(site)));
+                options.Add(new MapMenuOption("Market and armourer (trade goods, weapons, armour)", () => StoreMenu(site, () => TownMenu(site, null))));
             int taken = economy.CapturedShips().Count;
             if (taken > 0)
                 options.Add(new MapMenuOption("Your company (" + taken + " ship" + (taken == 1 ? "" : "s") + "): captains and sales",
@@ -89,7 +92,7 @@ namespace Boatships
 
         private void TownService(TownService service)
         {
-            if (Mode != TravelMode.Town) return;
+            if (Mode != TravelMode.Town || leaveBuilding != null) return;
             switch (service)
             {
                 case Boatships.TownService.Tavern: EnterTavern(); break;
@@ -119,21 +122,22 @@ namespace Boatships
                 }
             }
             else options.Add(new MapMenuOption("Look for work aboard a ship", () => JobsMenu(site, () => TavernMenu(site, null))));
-            options.Add(new MapMenuOption("Leave the tavern", null));
+            options.Add(new MapMenuOption(FarewellLabel, null));
             view.ShowMenu("Tavern", body, options);
         }
 
-        /// <summary>The whole store as one menu (from the harbour, or where its interior cannot be walked).</summary>
-        private void StoreMenu(ArchipelagoWorld.IslandSite site)
+        /// <summary>The whole store as one menu (from the town menu, or where its interior cannot be walked).
+        /// <paramref name="back"/> is the menu it was opened from; null when talking to the shopkeeper in person.</summary>
+        private void StoreMenu(ArchipelagoWorld.IslandSite site, Action back)
         {
             var options = new List<MapMenuOption>();
-            AddSupplyOptions(options, () => StoreMenu(site));
+            AddSupplyOptions(options, () => StoreMenu(site, back));
             if (inventory != null && inventory.Ready)
             {
-                options.Add(new MapMenuOption("Market: trade goods", () => inventory.MarketMenu(site, () => StoreMenu(site))));
-                options.Add(new MapMenuOption("Armourer: weapons, armour, bandages", () => inventory.ArmourerMenu(site, () => StoreMenu(site))));
+                options.Add(new MapMenuOption("Market: trade goods", () => inventory.MarketMenu(site, () => StoreMenu(site, back))));
+                options.Add(new MapMenuOption("Armourer: weapons, armour, bandages", () => inventory.ArmourerMenu(site, () => StoreMenu(site, back))));
             }
-            options.Add(new MapMenuOption("Leave the store", null));
+            options.Add(new MapMenuOption(back != null ? "Back" : FarewellLabel, back));
             view.ShowMenu("General Store", SuppliesSummary, options);
         }
 
@@ -142,7 +146,7 @@ namespace Boatships
         {
             var options = new List<MapMenuOption>();
             AddSupplyOptions(options, () => SuppliesMenu(site));
-            options.Add(new MapMenuOption("Leave the counter", null));
+            options.Add(new MapMenuOption(FarewellLabel, null));
             view.ShowMenu("Shopkeeper", SuppliesSummary, options);
         }
 
@@ -177,13 +181,13 @@ namespace Boatships
                 options.Add(new MapMenuOption(gold == 0 ? "Your hull needs no repairs" : "Repair the hull — " + gold + " gold, " + wood + " wood",
                     () => { economy.RepairShip(docking.Hull, docking.Flooding); ShipwrightMenu(site, economy.LastMessage); },
                     gold > 0 && economy.Gold >= gold && economy.Wood >= wood));
-                options.Add(new MapMenuOption("Open the shipyard (build and refit your ship)", () => EnterPort(site)));
+                options.Add(new MapMenuOption("Open the shipyard (build and refit your ship)", () => GoAboard(site, true)));
                 ShipwrightOptions?.Invoke(site, options, () => ShipwrightMenu(site, null));
                 int taken = economy.CapturedShips().Count;
                 options.Add(new MapMenuOption(taken > 0 ? "Your company's ships — appoint captains or sell (" + taken + ")" :
                     "Sell a ship (you have no captured ships)", () => CompanyMenu(() => ShipwrightMenu(site, null)), taken > 0));
             }
-            options.Add(new MapMenuOption("Leave", null));
+            options.Add(new MapMenuOption(FarewellLabel, null));
             view.ShowMenu("Shipwright", body, options);
         }
 
@@ -196,14 +200,14 @@ namespace Boatships
                 if (economy.Prisoners.Count > 0)
                     options.Add(new MapMenuOption("Hand over or deal with your prisoners (" + economy.Prisoners.Count + ")",
                         () => PrisonersMenu(true, () => HarborMenu(site))));
-                options.Add(new MapMenuOption("Harbor office (contracts, missions, full harbor services)", () => EnterPort(site)));
+                options.Add(new MapMenuOption("Harbour services aboard your ship (missions, repairs, shipyard)", () => GoAboard(site, false)));
             }
             else
             {
                 options.Add(new MapMenuOption("Book passage to another port", () => PassageMenu(site, () => HarborMenu(site))));
                 options.Add(new MapMenuOption("Leave town (back to the world map)", () => ReturnToMap(false)));
             }
-            options.Add(new MapMenuOption("Stay in town", null));
+            options.Add(new MapMenuOption(FarewellLabel, null));
             view.ShowMenu("Harbor Master", "Ships come and go with the tide. " +
                 (character.OwnsShip ? "Your sloop is tied up at the pier." : "You have no ship of your own."), options);
         }

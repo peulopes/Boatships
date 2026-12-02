@@ -75,9 +75,69 @@ namespace Boatships.Editor
         private static void Check(bool condition, string message)
         { if (!condition) throw new InvalidOperationException(message); }
 
+        /// <summary>Longer than any UI transition, so audited screens have finished fading in.</summary>
+        private const int SettleMilliseconds = 450;
+
+        /// <summary>Opens every campaign page and holds each to the UI rules. The open panel must own the keyboard.</summary>
+        private static async Task CheckCampaignPages(BoatshipsCampaignHUD hud, Transform overlay)
+        {
+            for (int page = BoatshipsCampaignHUD.HullPage; page <= BoatshipsCampaignHUD.HelpPage; page++)
+            {
+                hud.OpenCampaignPage(page);
+                await Task.Delay(SettleMilliseconds);
+                BoatshipsUIAudit.Require(overlay, "Campaign page " + (page + 1));
+            }
+            Check(BoatshipsUIModals.Top >= BoatshipsUILayer.CampaignPanel && !BoatshipsUIModals.GameplayKeys,
+                "The open campaign panel did not take the keyboard from the game.");
+        }
+
+        /// <summary>Walks character creation with its own buttons: Next through every step (each held to the UI rules),
+        /// Back one step, a click on a step already reached, and a click on one not yet reached, which must do nothing.</summary>
+        private static async Task CheckCharacterCreation(BoatshipsCharacterCreation creation)
+        {
+            Transform screen = creation.transform.Find("Boatships Character Creation");
+            Check(screen != null, "The character creation screen was not found.");
+            Button next = screen.Find("Safe Area/Footer/Next").GetComponent<Button>();
+            Button back = screen.Find("Safe Area/Footer/Back").GetComponent<Button>();
+            Transform steps = screen.Find("Safe Area/Steps");
+            Check(creation.CurrentStep == CreationStep.Homeland, "Character creation did not open at its first step.");
+            Check(BoatshipsUIModals.Top == BoatshipsUILayer.CharacterCreation, "Character creation did not take the keyboard over the main menu.");
+            steps.Find("Step 3").GetComponent<Button>().onClick.Invoke();
+            Check(creation.CurrentStep == CreationStep.Homeland, "Character creation jumped ahead to a step not yet reached.");
+            for (int step = 0; step < CharacterCreationDraft.StepCount; step++)
+            {
+                await Task.Delay(SettleMilliseconds);
+                Check((int)creation.CurrentStep == step, "Next did not lead to character creation step " + (step + 1) + ".");
+                BoatshipsUIAudit.Require(screen, "Character creation step " + (step + 1));
+                if (step < CharacterCreationDraft.StepCount - 1) next.onClick.Invoke();
+            }
+            back.onClick.Invoke();
+            Check(creation.CurrentStep == CreationStep.Colours, "Back did not return to the previous creation step.");
+            steps.Find("Step 2").GetComponent<Button>().onClick.Invoke();
+            Check(creation.CurrentStep == CreationStep.Background, "Clicking a step already reached did not return to it.");
+        }
+
+        /// <summary>Picks a story menu option by the start of its label, as a click would.</summary>
+        private static void ChooseMenuOption(BoatshipsWorldMapView view, string label)
+        {
+            Transform options = view.transform.Find("Boatships Menus/Safe Area/Map Menu/Card/Options");
+            Check(options != null, "The story menu's options were not found.");
+            foreach (Transform option in options)
+            {
+                Text caption = option.gameObject.activeSelf ? option.GetComponentInChildren<Text>() : null;
+                // Options read "[n]   Label".
+                if (caption == null || !(caption.text.StartsWith(label) || caption.text.Contains("]   " + label))) continue;
+                option.GetComponent<Button>().onClick.Invoke();
+                return;
+            }
+            throw new InvalidOperationException("The menu '" + view.MenuTitle + "' has no option '" + label + "'.");
+        }
+
         /// <summary>After the flagship is recovered at a port mid-battle: the battle has become the harbour, the town
-        /// can be walked in first person with the ship out of the player's hands, and leaving it returns to the map.</summary>
-        private static void CheckLocationChanges(BoatshipsTravelController travel)
+        /// can be walked in first person with the ship out of the player's hands, and leaving it returns to the map.
+        /// Every exit leads one step back: a building's exit to the street, the street to the town's menu, the harbour
+        /// services and the shipyard back into the building they were opened from, a submenu's Back to its menu.</summary>
+        private static async Task CheckLocationChanges(BoatshipsTravelController travel)
         {
             Check(travel.Mode == TravelMode.Port, "Recovering the flagship at a port did not switch the battle to the harbour.");
             Check(travel.VisitTownForTesting() && travel.FirstPersonActive, "Could not walk ashore into the port town.");
@@ -92,6 +152,53 @@ namespace Boatships.Editor
                 Check(travel.LeaveBuildingForTesting() && travel.FirstPersonActive && !interiors.IsOpen,
                     "Stepping out of the " + building + " did not return to the street.");
             }
+            BoatshipsFirstPerson walker = Object.FindAnyObjectByType<BoatshipsFirstPerson>();
+            BoatshipsWorldMapView mapView = Object.FindAnyObjectByType<BoatshipsWorldMapView>();
+            PortDemoUI portServices = Object.FindAnyObjectByType<PortDemoUI>();
+            PortDocking docking = Object.FindAnyObjectByType<PortDocking>();
+            await Task.Delay(SettleMilliseconds);
+            BoatshipsUIAudit.Require(walker.transform.Find("Boatships First Person HUD"), "The first-person HUD");
+
+            Check(travel.VisitBuildingForTesting(TownService.Tavern) && walker.UseExitForTesting() && travel.Mode == TravelMode.Town &&
+                travel.CurrentBuilding == null && !interiors.IsOpen, "The tavern's exit (Tab) did not step out onto the street.");
+
+            Check(travel.VisitBuildingForTesting(TownService.Harbor) && travel.GoAboardForTesting(false),
+                "The harbour master could not take the player aboard for the harbour services.");
+            await Task.Delay(SettleMilliseconds);
+            Transform shore = portServices.transform.Find("PortOverlay/Content/FooterRow/ShoreButton");
+            Check(shore != null && shore.gameObject.activeInHierarchy && travel.ShoreLeaveLabel == "Back to the harbour office",
+                "The harbour services offered no way back to the harbour office.");
+            BoatshipsUIAudit.Require(portServices.transform.Find("PortOverlay"), "The harbour services");
+            shore.GetComponent<Button>().onClick.Invoke();
+            Check(travel.Mode == TravelMode.Town && travel.CurrentBuilding == TownService.Harbor && interiors.IsOpen,
+                "Going ashore from the harbour services did not return to the harbour office.");
+
+            Check(walker.UseExitForTesting() && travel.VisitBuildingForTesting(TownService.Shipwright) && travel.GoAboardForTesting(true),
+                "The shipwright could not open the shipyard.");
+            await Task.Delay(SettleMilliseconds);
+            Transform shipyardBack = portServices.transform.Find("ShipyardReturnPanel/BackButton");
+            Check(shipyardBack != null && shipyardBack.gameObject.activeInHierarchy, "The shipyard showed no way back.");
+            shipyardBack.GetComponent<Button>().onClick.Invoke();
+            Check(travel.Mode == TravelMode.Town && travel.CurrentBuilding == TownService.Shipwright && !docking.ViewingShipyard,
+                "Leaving the shipyard did not return to the shipwright's.");
+
+            Check(walker.UseExitForTesting() && travel.CurrentBuilding == null, "Could not step out of the shipwright's.");
+            Check(walker.UseExitForTesting() && travel.Mode == TravelMode.Map && mapView.MenuOpen,
+                "Leaving the street (Tab) did not return to the town's menu.");
+            Check(BoatshipsUIModals.Top == BoatshipsUILayer.StoryMenu && !BoatshipsUIModals.GameplayKeys && docking.OnWorldMap,
+                "Game keys (or docking's E) stayed live under the town's menu.");
+            string townTitle = mapView.MenuTitle;
+            await Task.Delay(SettleMilliseconds);
+            BoatshipsUIAudit.Require(mapView.transform.Find("Boatships Menus"), "The town menu");
+            ChooseMenuOption(mapView, "Market and armourer");
+            Check(mapView.MenuTitle == "General Store", "The town menu's market option did not open the store.");
+            await Task.Delay(SettleMilliseconds);
+            BoatshipsUIAudit.Require(mapView.transform.Find("Boatships Menus"), "The store menu");
+            ChooseMenuOption(mapView, "Back");
+            Check(mapView.MenuTitle == townTitle, "Back from the store did not return to the town's menu.");
+            ChooseMenuOption(mapView, "Walk into town");
+            Check(travel.Mode == TravelMode.Town && travel.FirstPersonActive && !mapView.MenuOpen, "Could not walk back into town from its menu.");
+
             Check(travel.VisitBuildingForTesting(TownService.Tavern), "Could not step back into the tavern.");
             travel.LeaveTown();
             Check(travel.Mode == TravelMode.Map && !travel.FirstPersonActive, "Leaving the town did not return to the world map.");
@@ -143,6 +250,10 @@ namespace Boatships.Editor
                 BoatshipsMobilePresentation presentation = Object.FindAnyObjectByType<BoatshipsMobilePresentation>();
                 Transform startMenu = presentation.SafeRoot.Find("Boatships Main Menu");
                 Check(startMenu != null && startMenu.gameObject.activeSelf, "The startup menu was missing.");
+                // A fresh save has no character yet, so character creation may already be open above the main menu.
+                Check(BoatshipsUIModals.Top >= BoatshipsUILayer.MainMenu && !BoatshipsUIModals.GameplayKeys,
+                    "The main menu did not take the keyboard from the game.");
+                BoatshipsUIAudit.Require(startMenu, "The main menu");
                 startMenu.Find("Start Panel/Continue").GetComponent<Button>().onClick.Invoke();
                 Check(!startMenu.gameObject.activeSelf, "Continue did not dismiss the startup menu.");
                 Transform guide = presentation.SafeRoot.Find("Campaign Overlay/Campaign Panel/Scroll View/Content/Skip Guide");
@@ -150,6 +261,7 @@ namespace Boatships.Editor
                 BoatshipsCampaignHUD campaignHud = Object.FindAnyObjectByType<BoatshipsCampaignHUD>();
                 campaignHud.OpenCampaignPage(BoatshipsCampaignHUD.HullPage);
                 Check(campaignHud.BlockingOverlayOpen, "The campaign screen did not open.");
+                await CheckCampaignPages(campaignHud, presentation.SafeRoot.Find("Campaign Overlay"));
                 presentation.SafeRoot.Find("Campaign Overlay/Campaign Panel/Navigation/Settings").GetComponent<Button>().onClick.Invoke();
                 presentation.SafeRoot.Find("Campaign Overlay/Campaign Panel/Scroll View/Content/Main Menu").GetComponent<Button>().onClick.Invoke();
                 int previousSeed = saves.WorldSeed;
@@ -159,6 +271,7 @@ namespace Boatships.Editor
                 startMenu.Find("Start Panel/New Game").GetComponent<Button>().onClick.Invoke();
                 BoatshipsCharacterCreation creation = Object.FindAnyObjectByType<BoatshipsCharacterCreation>();
                 Check(creation != null && creation.IsOpen, "New Game did not open character creation.");
+                await CheckCharacterCreation(creation);
                 creation.BeginForTesting(CharacterBackground.MerchantsChild);
                 await Task.Delay(1200);
                 saves = Object.FindAnyObjectByType<BoatshipsSaveCoordinator>();
@@ -173,6 +286,15 @@ namespace Boatships.Editor
                     "New Game did not initialize a fresh world.");
                 Check(economy.Gold == 650 && economy.Crew.Count == 0, "New Game retained earlier inventory or crew.");
                 Check(BoatshipsSaveStore.Read(previousAccount) == previousSnapshot, "New Game changed the earlier campaign save.");
+                BoatshipsWorldMapView worldMap = Object.FindAnyObjectByType<BoatshipsWorldMapView>();
+                BoatshipsTravelController voyage = Object.FindAnyObjectByType<BoatshipsTravelController>();
+                if (voyage != null && voyage.Mode == TravelMode.Map)
+                {
+                    Check(docking.OnWorldMap, "Docking still listened for E on the world map, where E opens the port's menu.");
+                    await Task.Delay(SettleMilliseconds);
+                    BoatshipsUIAudit.Require(worldMap.transform.Find("Boatships World Map"), "The world map");
+                    if (worldMap.MenuOpen) BoatshipsUIAudit.Require(worldMap.transform.Find("Boatships Menus"), "The welcome menu");
+                }
                 docking.JumpToPortForTesting();
                 await Task.Delay(350);
                 docking.Dock();
@@ -272,9 +394,9 @@ namespace Boatships.Editor
                 construction.GetComponent<BoatshipsCrewProgression>().GetSurvivors(survivors);
                 Check(survivors.Count > 0, "Overboard crew did not remain at sea after flagship recovery.");
                 Check(saves.SaveCheckpoint(), "Could not save the recovered flagship and survivors together.");
-                CheckLocationChanges(travel);
+                await CheckLocationChanges(travel);
                 Check(string.IsNullOrEmpty(runtimeError), "Runtime error: " + runtimeError);
-                File.WriteAllText("Library/boatships-play-validation-passed.txt", "Upgrade, construction, recruiting, cargo trading, Fighter duty, contracts, encounters, boarding, capture, cargo deduplication, unified checkpoints, flagship recovery, survivor persistence and location changes passed.");
+                File.WriteAllText("Library/boatships-play-validation-passed.txt", "UI audits (main menu, campaign pages, character creation steps, world map, story menus, harbour services, first-person HUD), the character creation stepper, keyboard ownership, upgrade, construction, recruiting, cargo trading, Fighter duty, contracts, encounters, boarding, capture, cargo deduplication, unified checkpoints, flagship recovery, survivor persistence and location changes (building, street, town menu, harbour services and shipyard return paths) passed.");
                 Debug.Log("BOATSHIPS_PLAY_VALIDATION_PASSED");
                 SessionState.SetBool(RunningKey, false);
                 EditorApplication.Exit(0);

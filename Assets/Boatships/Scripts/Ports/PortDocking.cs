@@ -29,6 +29,9 @@ namespace Boatships
 
         /// <summary>E (dock/undock) and O (test jump). Disabled while walking in first person.</summary>
         public bool KeyboardShortcuts { get; set; } = true;
+        /// <summary>Set while the world map is shown: there E belongs to the map (enter the port's menu), and docking
+        /// as well would skip that menu and drop the player into the harbour.</summary>
+        public bool OnWorldMap { get; set; }
         public bool IsDocked => docked;
         public bool ViewingShipyard => viewingShipyard;
         public bool HasPort => hasPort;
@@ -68,7 +71,8 @@ namespace Boatships
         {
             SyncSeed();
             RefreshPort();
-            Keyboard keyboard = KeyboardShortcuts ? Keyboard.current : null;
+            bool keysAllowed = KeyboardShortcuts && !OnWorldMap && BoatshipsUIModals.GameplayKeys;
+            Keyboard keyboard = keysAllowed ? Keyboard.current : null;
             if (keyboard != null)
             {
                 if (keyboard.eKey.wasPressedThisFrame)

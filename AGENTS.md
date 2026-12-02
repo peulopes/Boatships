@@ -42,11 +42,45 @@ Boatships is a Unity **6000.6.7f1** (URP 17.6, new Input System) naval sandbox g
 - Wrap loads in `try`/`catch`. A missing or corrupt file falls back to defaults and must not throw.
 - Use `PlayerPrefs` only for user settings (volume, sensitivity, one-time flags), with keys prefixed `Boatships.`.
 
-## Input and UI
+## Input
 
 - Use the new Input System only (`Keyboard.current`, `Mouse.current`, `Gamepad.current`). Null-check the device first. Never use legacy `UnityEngine.Input`.
-- Build UI with uGUI the way existing HUDs do. `OnGUI` is only for debug or demo tools.
-- Pause, menus and modal panels must release and restore cursor lock correctly.
+
+## UI and UX
+
+These rules draw on Nielsen's usability heuristics, WCAG 2.2 AA and the Game Accessibility Guidelines. The measurable ones live in `BoatshipsUIRules` and are enforced by `BoatshipsUIAudit` in the play checks.
+
+**Look: a pirate theme, in flat low-poly**
+- Build every screen with uGUI through the kit in `Assets/Boatships/Scripts/UI/`: `BoatshipsUI` factories (`Button`, `Heading`, `FramedPanel`, `ParchmentPanel`, `Divider`, `Backdrop`, `ShipEmblem`) and its palette. Restyle scene-built controls with `BoatshipsUI.StyleButton` / `Frame`. `OnGUI` is only for debug or demo tools.
+- Panels are tarred planks with cut corners and brass trim. Story text sits on parchment in `Ink`. The chosen option is `Selected` (sea-teal), the screen's main action is `Accent` (brass, with `Ink` text), and danger is `Danger`. Use palette constants rather than new colours.
+- Art is flat facets drawn by `BoatshipsUISprites` into one atlas. Don't add textured, gradient or photographic UI art, and don't add a sprite outside the atlas.
+- Titles and buttons use the serif `HeadingFont`; body text uses `Font`.
+
+**Readable and reachable**
+- Text is at least 16 px at the 1920×1080 reference size (`MinFontSize`), including best-fit minimums. Body text is 20 px or more.
+- Text keeps at least 4.5:1 contrast with the surface behind it, or 3:1 for large text (24 px, or 19 px bold). Inline `<color>` tags count too. Text drawn straight over the 3D world or the backdrop needs a `Shadow`.
+- Anything clickable is at least 40×40 px (`MinTargetSize`).
+- Never show a state by colour alone. A choice also gets a gem marker, a disabled control fades its label, and a colour swatch is named in text.
+- Put content inside `BoatshipsUI.SafeArea`, on canvases from `BoatshipsUI.CreateCanvas`.
+
+**Navigation: every exit is one step back to where the player came from**
+- Every screen has a visible way back. Esc, Back or Tab goes up exactly one level, never further. For example: building → street (Tab) → the town's menu (Tab) → world map ("Leave town"). The harbour services and the shipyard go back into the building they were opened from.
+- A submenu takes a `back` action and labels it "Back". A `null` action only closes a top-level menu ("Close", "Leave town") or ends a conversation ("Farewell", where the player stays where they stand). An option that changes place says where it leads ("Board your ship and set sail", "Back to the harbour office").
+- Story menus need an explicit choice, so Esc doesn't dismiss them. Their first nine options are numbered and can be picked with keys 1–9.
+- A multi-step flow uses `BoatshipsStepper` (see `BoatshipsCharacterCreation`). Steps are numbered, Next and Back sit in the footer (Enter and Esc), and any step already reached can be clicked. Every step has defaults, and a value is validated on the step where it's entered.
+
+**One screen owns the input**
+- A modal screen registers its layer once with `BoatshipsUIModals.Register` and unregisters in `OnDestroy`. Every key handler checks `BoatshipsUIModals.KeysFor(layer)`, or `GameplayKeys` for sailing, walking and map keys, before acting. A key press must never reach two screens.
+- A modal frees the cursor and, if the cursor was captured, captures it again when the modal closes. The click or key that closes a menu must not also act in the game.
+
+**Feedback and motion**
+- Every button shows hover, press and disabled states (`BoatshipsButtonFeel`), plays the click sound and shows its hotkey in brackets: "Character  [C]".
+- An action reports its result in the menu text or through `Notify`. A disabled option stays visible and says why ("Buy a used sloop (600 gold)").
+- Animate with `BoatshipsUITween` (pop, fade, slide), on unscaled time because menus pause the game. Keep transitions at 0.4 s or less with an ease-out, and never block input longer than the transition takes. Settled screens do no per-frame work.
+
+**Checks**
+- When you add or change a screen, open it in `BoatshipsCampaignPlayChecks` and run `BoatshipsUIAudit.Require` on it. Drive its paths through its real buttons.
+- Touch builds still need 48 dp (about 7 mm) targets on phones. The 40 px reference minimum doesn't guarantee that yet.
 
 ## Performance (the game runs on mobile)
 

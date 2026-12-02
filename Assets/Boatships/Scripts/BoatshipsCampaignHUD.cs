@@ -34,7 +34,6 @@ namespace Boatships
         private float mainMenuTimeScale = 1f;
         private BoatshipsCharacter character;
         private BoatshipsCharacterCreation creation;
-        private BoatshipsWorldMapView view;
         private Button[] tabButtons;
 
         public const int HullPage = 0, FleetPage = 1, ContractsPage = 2, UpgradesPage = 3, SettingsPage = 4, HelpPage = 5;
@@ -43,7 +42,7 @@ namespace Boatships
         private static readonly string[] tutorial = {
             "Welcome to Boatships. You travel on the world map: left-click the sea or an island to set a course, drag to pan and scroll to zoom. Space pauses, 1 / 2 / 3 set the time speed, Home re-centres on your ship. Time passes while you sail, and your crew eats rations every day.",
             "Arriving at a port opens the town menu (E). With a ship, go to the harbor: the Store sells supplies, the Tavern recruits crew, and the Shipyard fits equipment. Without a ship, work aboard AI ships from the tavern, book passage, or save up for a sloop at the shipwright.",
-            "Choose Walk into town to explore a port in first person: WASD to walk, Space to jump, click to capture the mouse and look around, E to use a door (tavern, store, shipwright, harbor master). Tab leaves the town; Esc opens the menu.",
+            "Choose Walk into town to explore a port in first person: WASD to walk, Space to jump, click to capture the mouse and look around, E to use a door (tavern, store, shipwright, harbor master). Tab steps back out of a building onto the street; on the street, Tab returns to the town's menu. Esc opens the menu.",
             "Working aboard AI ships pays wages when the voyage ends and trains the skill your role uses. If pirates attack your employer, you choose whether to fight alongside the crew.",
             "Pirates hunt captains on the map. When one reaches you, fight, try to outrun them, or pay them off. Battles, coasts and pirate havens are played in 3D: steer with WASD, select a weapon group with 1-4, aim with the arrow keys and hold Space to fire. Right-drag rotates the camera, scroll zooms. Press M for the world map once no enemy is within 120m.",
             "Campaign → Hull (H): choose a grid cell and add or remove blocks. Each addition costs 1 wood. Unsupported sections detach. Heavy equipment increases draft and reduces speed.",
@@ -66,8 +65,8 @@ namespace Boatships
         }
 
         /// <summary>Connects the world-map voyage layer (installed at scene load by BoatshipsVoyageBootstrap).</summary>
-        public void BindVoyage(BoatshipsCharacter captain, BoatshipsCharacterCreation creator, BoatshipsWorldMapView mapView = null)
-        { character = captain; creation = creator; view = mapView; }
+        public void BindVoyage(BoatshipsCharacter captain, BoatshipsCharacterCreation creator)
+        { character = captain; creation = creator; }
 
         /// <summary>Opens the company menu (captured ships, captains, sales). Set by the voyage layer.</summary>
         public Action CompanyHandler { get; set; }
@@ -127,6 +126,8 @@ namespace Boatships
             close.offsetMin = close.offsetMax = Vector2.zero;
             backdrop.SetActive(false);
             CreateMainMenu();
+            BoatshipsUIModals.Register(this, BoatshipsUILayer.CampaignPanel, () => open);
+            BoatshipsUIModals.Register(this, BoatshipsUILayer.MainMenu, () => mainMenu != null && mainMenu.activeSelf);
             if (BoatshipsSaveCoordinator.ConsumeNewGameLaunch())
             {
                 if (PlayerPrefs.GetInt("Boatships.TutorialComplete", 0) == 0) Toggle();
@@ -159,32 +160,44 @@ namespace Boatships
             });
         }
 
+        /// <summary>Title screen: the faceted dusk sea, the sloop crest and title, and a framed plank of choices.</summary>
         private void CreateMainMenu()
         {
             mainMenu = MakeObject("Boatships Main Menu", presentation.SafeRoot, typeof(Image)).gameObject;
             Stretch(mainMenu.GetComponent<RectTransform>());
             mainMenu.GetComponent<Image>().color = BoatshipsUI.Background;
-            RectTransform panel = MakeObject("Start Panel", mainMenu.transform, typeof(VerticalLayoutGroup));
-            panel.anchorMin = panel.anchorMax = new Vector2(0.5f, 0.5f);
-            panel.sizeDelta = new Vector2(720f, 520f);
+            BoatshipsUI.Backdrop(mainMenu.transform);
+            RectTransform crest = BoatshipsUI.ShipEmblem(mainMenu.transform, new Vector2(230f, 210f), BoatshipsUI.Parchment,
+                BoatshipsUI.Danger, out _, out _);
+            BoatshipsUI.Place(crest, new Vector2(0.5f, 1f), new Vector2(0f, -50f), new Vector2(230f, 210f));
+            Text title = BoatshipsUI.Heading("BOATSHIPS", mainMenu.transform, 96);
+            BoatshipsUI.Place(title.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -262f), new Vector2(1100f, 124f));
+            Text tagline = BoatshipsUI.Label("Sail, steel and salt — a captain's tale", mainMenu.transform, 24, TextAnchor.MiddleCenter);
+            tagline.color = BoatshipsUI.TextColor;
+            tagline.fontStyle = FontStyle.Italic;
+            tagline.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(2f, -2f);
+            BoatshipsUI.Place(tagline.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -384f), new Vector2(1000f, 40f));
+
+            RectTransform panel = MakeObject("Start Panel", mainMenu.transform, typeof(Image), typeof(VerticalLayoutGroup));
+            panel.GetComponent<Image>().color = BoatshipsUI.Panel;
+            BoatshipsUI.Frame(panel.gameObject, 2f);
+            BoatshipsUI.Place(panel, new Vector2(0.5f, 0f), new Vector2(0f, 150f), new Vector2(640f, 364f));
             VerticalLayoutGroup layout = panel.GetComponent<VerticalLayoutGroup>();
-            layout.spacing = 20f;
+            layout.padding = new RectOffset(40, 40, 30, 24);
+            layout.spacing = 16f;
             layout.childControlHeight = true;
             layout.childForceExpandHeight = false;
-            Text title = MakeLabel("BOATSHIPS", panel, 64);
-            title.alignment = TextAnchor.MiddleCenter;
-            title.color = BoatshipsUI.Title;
-            title.gameObject.AddComponent<LayoutElement>().preferredHeight = 110f;
-            mainMenuInfo = MakeLabel("Preparing world…", panel, 24);
+            mainMenuInfo = MakeLabel("Preparing world…", panel, 22);
             mainMenuInfo.alignment = TextAnchor.MiddleCenter;
-            mainMenuInfo.gameObject.AddComponent<LayoutElement>().preferredHeight = 48f;
+            mainMenuInfo.color = BoatshipsUI.Muted;
+            mainMenuInfo.gameObject.AddComponent<LayoutElement>().preferredHeight = 40f;
             newGameButton = MakeButton("New Game", panel, StartNewGame, 86f, 30);
-            newGameButton.GetComponent<Image>().color = BoatshipsUI.Accent;
+            BoatshipsUI.StyleButton(newGameButton, BoatshipsUI.Accent);
             newGameButton.GetComponentInChildren<Text>().color = BoatshipsUI.Ink;
             continueButton = MakeButton("Continue", panel, ContinueGame, 76f, 28);
-            mainMenuStatus = MakeLabel("", panel, 22);
+            mainMenuStatus = MakeLabel("", panel, 20);
             mainMenuStatus.alignment = TextAnchor.MiddleCenter;
-            mainMenuStatus.gameObject.AddComponent<LayoutElement>().preferredHeight = 80f;
+            mainMenuStatus.gameObject.AddComponent<LayoutElement>().preferredHeight = 56f;
             mainMenu.SetActive(false);
         }
 
@@ -196,6 +209,7 @@ namespace Boatships
             mainMenuStatus.text = "";
             mainMenu.SetActive(true);
             mainMenu.transform.SetAsLastSibling();
+            BoatshipsUITween.FadeIn(mainMenu.transform, BoatshipsUITween.Standard);
         }
 
         private void HideMainMenu()
@@ -220,7 +234,12 @@ namespace Boatships
         {
             open = !open;
             backdrop.SetActive(open);
-            if (open) { previousTimeScale = Time.timeScale; Time.timeScale = 0f; BuildPage(); }
+            if (open)
+            {
+                previousTimeScale = Time.timeScale; Time.timeScale = 0f; BuildPage();
+                BoatshipsUITween.FadeIn(backdrop.transform, BoatshipsUITween.Quick);
+                BoatshipsUITween.Pop(card);
+            }
             else { Time.timeScale = previousTimeScale; construction.ShowCursor(false, cell); }
         }
 
@@ -304,10 +323,10 @@ namespace Boatships
         private void HandleHotkeys()
         {
             Keyboard keyboard = Keyboard.current;
-            if (keyboard == null || backdrop == null || mainMenu == null || mainMenu.activeSelf) return;
-            if (BoatshipsDebugMenu.IsOpen || BoatshipsUI.Typing) return;
-            if (creation != null && creation.IsOpen) return;
-            if (!open && view != null && view.MenuOpen) return; // Story menus need an explicit choice.
+            if (keyboard == null || backdrop == null || mainMenu == null || BoatshipsDebugMenu.IsOpen) return;
+            // Open, the panel owns Esc and its page keys. Closed, it opens only when nothing modal is up: the main menu
+            // and character creation sit above it, and story menus need an explicit choice.
+            if (!BoatshipsUIModals.KeysFor(open ? BoatshipsUILayer.CampaignPanel : BoatshipsUILayer.Gameplay)) return;
             if (keyboard.escapeKey.wasPressedThisFrame) { if (open) Toggle(); else OpenCampaignPage(SettingsPage); return; }
             if (keyboard.hKey.wasPressedThisFrame) OpenCampaignPage(HullPage);
             else if (keyboard.lKey.wasPressedThisFrame) OpenCampaignPage(FleetPage);
@@ -389,11 +408,17 @@ namespace Boatships
             Text caption = MakeLabel(label, content, 20);
             caption.gameObject.AddComponent<LayoutElement>().preferredHeight = 28f;
             RectTransform rect = MakeObject(label, content, typeof(Image), typeof(Slider), typeof(LayoutElement));
-            rect.GetComponent<LayoutElement>().preferredHeight = 42f;
-            rect.GetComponent<Image>().color = BoatshipsUI.ButtonColor;
+            rect.GetComponent<LayoutElement>().preferredHeight = 44f;
+            rect.GetComponent<Image>().color = BoatshipsUI.Panel;
+            BoatshipsUI.Frame(rect.gameObject, 1f);
+            Image fill = BoatshipsUI.Image("Fill", rect, BoatshipsUI.Selected);
+            fill.sprite = BoatshipsUISprites.Plank; fill.type = Image.Type.Sliced; fill.raycastTarget = false;
+            fill.rectTransform.offsetMin = new Vector2(5f, 5f); fill.rectTransform.offsetMax = new Vector2(-5f, -5f);
             RectTransform handle = MakeObject("Handle", rect, typeof(Image));
-            handle.sizeDelta = new Vector2(28f, 42f); handle.GetComponent<Image>().color = BoatshipsUI.Accent;
-            Slider slider = rect.GetComponent<Slider>(); slider.handleRect = handle;
+            handle.sizeDelta = new Vector2(44f, 44f);
+            Image knob = handle.GetComponent<Image>();
+            knob.color = BoatshipsUI.Accent; knob.sprite = BoatshipsUI.Diamond;
+            Slider slider = rect.GetComponent<Slider>(); slider.handleRect = handle; slider.fillRect = fill.rectTransform;
             slider.targetGraphic = handle.GetComponent<Image>(); slider.minValue = min; slider.maxValue = max;
             slider.wholeNumbers = integer; slider.value = value;
             slider.onValueChanged.AddListener(v => change(v));
@@ -401,6 +426,7 @@ namespace Boatships
 
         private void OnDestroy()
         {
+            BoatshipsUIModals.Unregister(this);
             if (mainMenu != null && mainMenu.activeSelf) Time.timeScale = mainMenuTimeScale;
             else if (open) Time.timeScale = previousTimeScale;
         }
