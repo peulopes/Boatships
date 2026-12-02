@@ -58,10 +58,16 @@ namespace Boatships
         public float defenderHealth = 100f;
         public List<ShipVoxelRecord> damage = new List<ShipVoxelRecord>();
         public ShipFloodRecord flooding;
-        /// <summary>The region whose vessel class she is (None: the classic sloop). Chosen once, when she first sails,
-        /// because her saved damage only fits that hull.</summary>
+        /// <summary>The region whose fleet she was drawn from (None: the classic template sloop). Chosen once, when she
+        /// first sails, because her saved damage only fits that hull.</summary>
         public ContinentRegion region;
         public bool regionChosen;
+        /// <summary>Her vessel class id (see BoatshipsRegionalHulls). Empty in records from before tiered fleets, which
+        /// sail their region's single legacy class.</summary>
+        public string vesselClass;
+
+        /// <summary>The class she sails, or null for the classic template sloop.</summary>
+        public RegionalShipClass VesselClass => BoatshipsRegionalHulls.ForEncounter(this);
 
         // ── Crew and prize state ──
         /// <summary>Sailors still alive aboard. -1 = not yet mustered (older saves). Killing all of them takes the ship intact.</summary>
@@ -142,16 +148,33 @@ namespace Boatships
             }
         }
 
-        /// <summary>Prisoners this ship can hold once she sails in the player's company.</summary>
-        public int PrisonerCapacity =>
-            (kind == EncounterKind.ManOfWar ? 12 : kind == EncounterKind.Brig ? 8 : kind == EncounterKind.Patrol ? 5 : 3) + Mathf.Clamp(tier, 1, 5);
+        /// <summary>Prisoners this ship can hold once she sails in the player's company: a quarter of her crew room.</summary>
+        public int PrisonerCapacity
+        {
+            get
+            {
+                RegionalShipClass vessel = VesselClass;
+                int room = vessel != null ? Mathf.Max(2, vessel.CrewRoom / 4) :
+                    kind == EncounterKind.ManOfWar ? 12 : kind == EncounterKind.Brig ? 8 : kind == EncounterKind.Patrol ? 5 : 3;
+                return room + Mathf.Clamp(tier, 1, 5);
+            }
+        }
 
         /// <summary>Captured and given a captain: a ship of the player's company.</summary>
         public bool InCompany => captured && !string.IsNullOrEmpty(captainKey);
         /// <summary>Captured, sailed by a prize crew, waiting for the player to appoint a captain or sell her.</summary>
         public bool AwaitingOrders => captured && string.IsNullOrEmpty(captainKey);
 
-        public string DisplayName => (string.IsNullOrEmpty(shipName) ? "" : "the " + shipName + ", ") + KindName(kind) + " (tier " + tier + ")";
+        /// <summary>"the Swift, Kobaya raider (tier 2)": her name, her class and what she does.</summary>
+        public string DisplayName
+        {
+            get
+            {
+                RegionalShipClass vessel = VesselClass;
+                return (string.IsNullOrEmpty(shipName) ? "" : "the " + shipName + ", ") +
+                    (vessel != null ? vessel.VesselName + " " : "") + KindName(kind) + " (tier " + tier + ")";
+            }
+        }
 
         public static string KindName(EncounterKind kind) =>
             kind == EncounterKind.ManOfWar ? "man-o'-war" : kind == EncounterKind.Brig ? "brig" : kind == EncounterKind.Patrol ? "patrol cutter" : "raider";
@@ -162,24 +185,31 @@ namespace Boatships
             return baseCrew + Mathf.Clamp(tier, 1, 5) * 2;
         }
 
-        /// <summary>Gives older records (and freshly created ones) a crew and a name.</summary>
+        /// <summary>The crew a ship of a class sails with: the hands she needs, more on veteran (higher tier) ships.</summary>
+        public static int ClassCrew(RegionalShipClass vessel, int tier) =>
+            Mathf.Max(3, Mathf.RoundToInt(vessel.CrewNeeded * (0.9f + 0.1f * Mathf.Clamp(tier, 1, 5))) + 1);
+
+        /// <summary>Gives older records (and freshly created ones) a crew and a name. Choose her class first: it sets her crew.</summary>
         public void Muster(System.Random random)
         {
             if (crew < 0)
             {
-                crewMax = DefaultCrew(kind, tier);
+                RegionalShipClass vessel = VesselClass;
+                crewMax = vessel != null ? ClassCrew(vessel, tier) : DefaultCrew(kind, tier);
                 crew = crewMax;
             }
             if (crewMax < crew) crewMax = crew;
             if (string.IsNullOrEmpty(shipName)) shipName = BoatshipsNames.Ship(random);
         }
 
-        /// <summary>What a prize agent or shipwright pays for her, by type, tier and condition.</summary>
+        /// <summary>What a prize agent or shipwright pays for her, by class (or, for a template sloop, type), tier and condition.</summary>
         public int PrizeValue
         {
             get
             {
-                int basePrice = kind == EncounterKind.ManOfWar ? 760 : kind == EncounterKind.Brig ? 420 : kind == EncounterKind.Patrol ? 340 : 260;
+                RegionalShipClass vessel = VesselClass;
+                int basePrice = vessel != null ? BoatshipsRegionalHulls.PrizeBaseValue(vessel) :
+                    kind == EncounterKind.ManOfWar ? 760 : kind == EncounterKind.Brig ? 420 : kind == EncounterKind.Patrol ? 340 : 260;
                 float condition = 0.4f + 0.6f * Mathf.Clamp01(hullFraction);
                 return Mathf.RoundToInt(basePrice * (1f + 0.35f * (Mathf.Clamp(tier, 1, 5) - 1)) * condition / 5f) * 5;
             }
@@ -189,7 +219,10 @@ namespace Boatships
     [Serializable]
     public sealed class CampaignProgress
     {
-        public int version = 1;
+        /// <summary>2: encounter records name their vessel class. Version 1 records sail their region's legacy class.</summary>
+        public const int CurrentVersion = 2;
+
+        public int version = CurrentVersion;
         public int victories;
         public int captures;
         public int reputation;

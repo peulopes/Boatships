@@ -249,7 +249,8 @@ namespace Boatships
                     int rations = Mathf.Min(ShoreFindTable.ForagedRations(random), HoldRoom());
                     if (rations <= 0) return Refuse("The hold is full: no room for food.");
                     if (!economy.TryAddSupplies(0, rations)) return null;
-                    return (island.Biome == IslandBiome.Frozen ? "Seabird eggs" : "Coconuts and fruit") + ": +" + rations + " rations.";
+                    return (island.Biome == IslandBiome.Frozen ? "Seabird eggs" : island.Biome == IslandBiome.Temperate ? "Berries and mushrooms" :
+                        "Coconuts and fruit") + ": +" + rations + " rations.";
                 }
                 case ShoreFindKind.Flotsam: return OpenCrate(find);
                 case ShoreFindKind.Castaway: return RescueCastaway(find);
@@ -413,6 +414,15 @@ namespace Boatships
                     for (int i = 0; i < 4; i++)
                         BoatshipsHumanoid.Part(PrimitiveType.Cube, "Herb", parent, new Vector3(Mathf.Sin(i * 1.6f) * 0.2f, 0.15f, Mathf.Cos(i * 1.6f) * 0.2f),
                             new Vector3(0.06f, 0.3f, 0.06f), new Color(0.35f, 0.6f, 0.3f));
+                    break;
+                case IslandBiome.Temperate:
+                    BoatshipsHumanoid.Part(PrimitiveType.Sphere, "Bramble", parent, new Vector3(0f, 0.25f, 0f), new Vector3(0.7f, 0.5f, 0.7f), new Color(0.2f, 0.4f, 0.2f));
+                    for (int i = 0; i < 5; i++)
+                        BoatshipsHumanoid.Part(PrimitiveType.Sphere, "Berries", parent, new Vector3(Mathf.Sin(i * 1.3f) * 0.3f, 0.35f + (i % 2) * 0.1f, Mathf.Cos(i * 1.3f) * 0.3f),
+                            new Vector3(0.08f, 0.08f, 0.08f), new Color(0.6f, 0.1f, 0.2f));
+                    for (int i = 0; i < 2; i++)
+                        BoatshipsHumanoid.Part(PrimitiveType.Cylinder, "Mushroom", parent, new Vector3(0.5f + i * 0.15f, 0.05f, -0.2f),
+                            new Vector3(0.14f, 0.05f, 0.14f), new Color(0.75f, 0.6f, 0.45f));
                     break;
                 default:
                     BoatshipsHumanoid.Part(PrimitiveType.Sphere, "Bush", parent, new Vector3(0f, 0.3f, 0f), new Vector3(0.8f, 0.6f, 0.8f), new Color(0.22f, 0.5f, 0.2f));

@@ -178,6 +178,38 @@ namespace Boatships
             return go;
         }
 
+        /// <summary>Like <see cref="Create"/>, but leaves out the materials no face uses, so a wide palette costs no
+        /// empty submeshes. Returns null when nothing was drawn.</summary>
+        public GameObject CreateUsed(string name, Transform parent, Vector3 localPosition, Quaternion localRotation,
+            Material[] materials)
+        {
+            int used = 0;
+            for (int s = 0; s < triangles.Length; s++) if (triangles[s].Count > 0) used++;
+            if (used == 0) return null;
+            var go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPosition;
+            go.transform.localRotation = localRotation;
+            var mesh = new Mesh { name = name };
+            mesh.indexFormat = vertices.Count > 65535 ? UnityEngine.Rendering.IndexFormat.UInt32 :
+                UnityEngine.Rendering.IndexFormat.UInt16;
+            mesh.SetVertices(vertices);
+            mesh.SetNormals(normals);
+            mesh.subMeshCount = used;
+            var shown = new Material[used];
+            for (int s = 0, i = 0; s < triangles.Length; s++)
+            {
+                if (triangles[s].Count == 0) continue;
+                mesh.SetTriangles(triangles[s], i, false);
+                shown[i++] = s < materials.Length ? materials[s] : null;
+            }
+            mesh.RecalculateBounds();
+            go.GetComponent<MeshFilter>().sharedMesh = mesh;
+            go.GetComponent<MeshRenderer>().sharedMaterials = shown;
+            go.AddComponent<LowPolyMeshOwner>().Own(mesh);
+            return go;
+        }
+
         private static Mesh sail;
 
         /// <summary>Shared unit sail (1 × 1, bellied towards +z by up to 1): scale it to the sail's size and depth.

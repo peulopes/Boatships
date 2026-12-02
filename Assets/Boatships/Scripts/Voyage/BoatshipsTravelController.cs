@@ -427,7 +427,7 @@ namespace Boatships
             float bestScore = float.MaxValue;
             foreach (ArchipelagoWorld.IslandSite port in ports)
             {
-                float score = port.Center.magnitude + (BoatshipsFactions.OfPort(port.Cell) == (int)profile.home ? 0f : 10000f);
+                float score = HomePortScore(port, (int)profile.home);
                 if (score >= bestScore) continue;
                 bestScore = score; best = port;
             }
@@ -573,6 +573,7 @@ namespace Boatships
 
         private Vector2 Coast(ArchipelagoWorld.IslandSite site, Vector2 from, float extra)
         {
+            if (world.IsGlobe && site.Mainland) return HarbourBerth(site, from, extra);
             Vector2 direction = from - site.Center;
             if (direction.sqrMagnitude < 0.01f) direction = Vector2.down;
             return KeepOnWater(site.Center + direction.normalized * (site.Radius * 0.78f + extra));
@@ -604,7 +605,7 @@ namespace Boatships
             if (!RequireCommand()) return;
             if (AtIsland(out ArchipelagoWorld.IslandSite current) && current.Cell == site.Cell) { Arrive(site, null); return; }
             state.hasTarget = true; state.targetIsIsland = true; state.targetIsland = site.Cell; state.interceptId = null;
-            state.target = site.Center;
+            state.target = Landfall(site);
         }
 
         public void Intercept(MapParty party)
@@ -650,6 +651,7 @@ namespace Boatships
         private void MaintainPopulation(bool initial)
         {
             if (ports.Count == 0) return;
+            ForgetDistantParties();
             int merchants = 0, navy = 0, pirates = 0;
             foreach (MapParty party in state.parties)
             {
@@ -673,16 +675,19 @@ namespace Boatships
                 ArchipelagoWorld.IslandSite origin;
                 if (faction == MapFaction.Pirate)
                 {
-                    List<ArchipelagoWorld.IslandSite> havens = islands.FindAll(site => site.Kind == IslandKind.PirateBaseSite);
-                    if (havens.Count == 0) havens = islands.FindAll(site => site.Kind != IslandKind.PortSite);
+                    List<ArchipelagoWorld.IslandSite> havens = islands.FindAll(site => site.Kind == IslandKind.PirateBaseSite && NearPlayer(site));
+                    if (havens.Count == 0) havens = islands.FindAll(site => site.Kind != IslandKind.PortSite && NearPlayer(site));
                     if (havens.Count == 0) return;
                     origin = havens[random.Next(havens.Count)];
                 }
                 else
                 {
+                    // On the globe, ships put out only from harbours within reach of the flagship.
+                    List<ArchipelagoWorld.IslandSite> near = world.IsGlobe ? ports.FindAll(NearPlayer) : ports;
                     List<ArchipelagoWorld.IslandSite> pool = faction == MapFaction.Navy ?
-                        ports.FindAll(site => BoatshipsFactions.OfPort(site.Cell) == 1) : ports;
-                    if (pool.Count == 0) pool = ports;
+                        near.FindAll(site => BoatshipsFactions.OfPort(site.Cell) == 1) : near;
+                    if (pool.Count == 0) pool = near;
+                    if (pool.Count == 0) return;
                     origin = pool[random.Next(pool.Count)];
                 }
                 float angle = (float)random.NextDouble() * Mathf.PI * 2f;
@@ -717,11 +722,11 @@ namespace Boatships
             {
                 List<ArchipelagoWorld.IslandSite> nearby = islands.FindAll(site =>
                     site.Cell != party.destination && (site.Center - party.position).sqrMagnitude < 260f * 260f);
-                if (nearby.Count == 0) nearby = islands;
+                if (nearby.Count == 0) nearby = world.IsGlobe ? islands.FindAll(site => WithinReach(site, party.position)) : islands;
                 if (nearby.Count > 0) party.destination = nearby[random.Next(nearby.Count)].Cell;
                 return;
             }
-            if (ports.Count < 2) return;
+            if (ports.Count < 2 || RetargetWithinReach(party)) return;
             Vector2Int current = party.destination;
             for (int i = 0; i < 6 && party.destination == current; i++)
                 party.destination = ports[random.Next(ports.Count)].Cell;
@@ -761,7 +766,7 @@ namespace Boatships
                 {
                     if (!world.TryGetIsland(party.destination, out ArchipelagoWorld.IslandSite destination))
                     { Retarget(party); continue; }
-                    goal = destination.Center;
+                    goal = Landfall(destination);
                     if (Vector2.Distance(party.position, destination.Center) <= destination.Radius * 0.78f + ArrivalMargin)
                     {
                         if (ArrivalHandler != null && ArrivalHandler(party, destination)) continue;

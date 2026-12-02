@@ -123,7 +123,10 @@ namespace Boatships
                     if (state.collectedLootIds == null) state.collectedLootIds = new List<string>();
                     if (state.wrecks == null) state.wrecks = new List<LootCache>();
                     if (state.campaign == null) state.campaign = new CampaignProgress();
-                    if (state.campaign.version != 1) throw new InvalidDataException("Unsupported campaign version.");
+                    if (state.campaign.version < 1 || state.campaign.version > CampaignProgress.CurrentVersion)
+                        throw new InvalidDataException("Unsupported campaign version.");
+                    // Version 1 encounter records have no vessel class: they keep their region's legacy class.
+                    state.campaign.version = CampaignProgress.CurrentVersion;
                     if (state.campaign.encounters == null) state.campaign.encounters = new List<EncounterRecord>();
                     // Sunk encounters carry nothing the game reads again (counters and loot live elsewhere).
                     state.campaign.encounters.RemoveAll(item => item == null || item.defeated);
@@ -206,7 +209,7 @@ namespace Boatships
             }
             if (state.crew.Count >= CrewLimit)
             {
-                LastMessage = "Crew roster is full (" + CrewLimit + "). Gain renown to lead more men.";
+                LastMessage = CrewFullMessage;
                 return false;
             }
             if (state.gold < offer.Cost)
@@ -422,7 +425,30 @@ namespace Boatships
         public static Func<Vector2Int, float> RecruitCostMultiplier;
         /// <summary>Most sailors the roster can hold (raised by clan tier). 24 when nothing sets it.</summary>
         public static Func<int> CrewLimitRule;
-        public static int CrewLimit => CrewLimitRule != null ? Mathf.Max(1, CrewLimitRule()) : 24;
+        /// <summary>Most sailors the flagship has room for (her vessel class). Unlimited when nothing sets it.</summary>
+        public static Func<int> CrewRoomRule;
+        private static int RenownCrewLimit => CrewLimitRule != null ? Mathf.Max(1, CrewLimitRule()) : 24;
+        private static int CrewRoom => CrewRoomRule != null ? Mathf.Max(1, CrewRoomRule()) : int.MaxValue;
+        /// <summary>Most sailors the captain can lead and the flagship can berth, whichever is fewer.</summary>
+        public static int CrewLimit => Mathf.Min(RenownCrewLimit, CrewRoom);
+
+        /// <summary>Why no more sailors can be signed on: the flagship is full, or the captain's renown is too low.</summary>
+        public static string CrewFullMessage => CrewRoom < RenownCrewLimit
+            ? "There is no room aboard for more hands (" + CrewLimit + "). A bigger ship berths a bigger crew."
+            : "Crew roster is full (" + CrewLimit + "). Gain renown to lead more men.";
+
+        /// <summary>Pays off the sailors the flagship has no room for, the least skilled first. Returns how many went ashore.</summary>
+        public int PayOffCrew(int room)
+        {
+            if (saveLocked || !hasActiveSeed || state.crew.Count <= room) return 0;
+            string before = JsonUtility.ToJson(state);
+            int paidOff = state.crew.Count - Mathf.Max(0, room);
+            state.crew.Sort((a, b) => b.skill.CompareTo(a.skill));
+            state.crew.RemoveRange(state.crew.Count - paidOff, paidOff);
+            if (Save()) return paidOff;
+            state = JsonUtility.FromJson<SaveState>(before);
+            return 0;
+        }
         /// <summary>Most ships that can sail in the company under a captain (raised by clan tier). Unlimited when nothing sets it.</summary>
         public static Func<int> CompanyLimitRule;
 
@@ -562,7 +588,7 @@ namespace Boatships
             if (IsRecruited(key)) { LastMessage = name + " is already in your crew."; return false; }
             if (state.crew.Count >= CrewLimit)
             {
-                LastMessage = "Crew roster is full (" + CrewLimit + "). Gain renown to lead more men.";
+                LastMessage = CrewFullMessage;
                 return false;
             }
             var member = new CrewMember { offerKey = key, displayName = name, role = role, skill = skill, wage = 3 + skill / 15 };
@@ -764,7 +790,7 @@ namespace Boatships
             Prisoner prisoner = state.prisoners.Find(item => item.id == prisonerId);
             if (saveLocked || !hasActiveSeed || prisoner == null) return false;
             if (!prisoner.willing) { LastMessage = prisoner.name + " spits on the deck and refuses to serve."; return false; }
-            if (state.crew.Count >= CrewLimit) { LastMessage = "Crew roster is full (" + CrewLimit + "). Gain renown to lead more men."; return false; }
+            if (state.crew.Count >= CrewLimit) { LastMessage = CrewFullMessage; return false; }
             string before = JsonUtility.ToJson(state);
             state.prisoners.Remove(prisoner);
             string key = "prisoner:" + prisoner.id;

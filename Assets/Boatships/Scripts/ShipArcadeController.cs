@@ -42,6 +42,12 @@ namespace Boatships
         /// <summary>How the ship's vessel class sails compared with the classic sloop (see BoatshipsRegionalHulls).</summary>
         public float ClassSpeedMultiplier { get; set; } = 1f;
         public float ClassTurnMultiplier { get; set; } = 1f;
+        /// <summary>How quickly her class gathers and loses way: big ships carry their momentum.</summary>
+        public float ClassAccelerationMultiplier { get; set; } = 1f;
+        /// <summary>How much higher (or lower) than the sloop her class rides, in metres.</summary>
+        public float ClassFloatOffset { get; set; }
+        /// <summary>How well she is worked with the hands aboard (1 = fully manned; see BoatshipsRegionalHulls.ManningFactor).</summary>
+        public float ManningMultiplier { get; set; } = 1f;
 
         /// <summary>First-person sailing: the helm and sails drive the ship instead of WASD.
         /// Throttle is the sail setting (-0.35 backing … 1 full sail) and persists when nobody is at the wheel.</summary>
@@ -87,7 +93,7 @@ namespace Boatships
                 if (!holdingCourse)
                 {
                     holdingCourse = true;
-                    float top = forwardSpeed * Mathf.Max(0.1f, UpgradeSpeedMultiplier * HullSpeedMultiplier * ClassSpeedMultiplier);
+                    float top = forwardSpeed * Mathf.Max(0.1f, UpgradeSpeedMultiplier * HullSpeedMultiplier * ClassSpeedMultiplier * Manning);
                     heldThrottle = Mathf.Clamp(currentSpeed / top, -1f, 1f);
                 }
                 return new Vector2(0f, heldThrottle);
@@ -104,24 +110,27 @@ namespace Boatships
         private float heldThrottle;
         private bool holdingCourse;
 
+        private float Manning => Mathf.Clamp(ManningMultiplier, 0.5f, 1f);
+
         private void FixedUpdate()
         {
             Vector2 input = ReadMoveInput();
             float targetSpeed = input.y >= 0f
                 ? input.y * forwardSpeed * Mathf.Clamp(CrewSpeedMultiplier, 0.5f, 1.5f)
                 : input.y * reverseSpeed * Mathf.Clamp(CrewSpeedMultiplier, 0.5f, 1.5f);
-            float speedChange = Mathf.Abs(input.y) > 0.01f ? acceleration : deceleration;
-            targetSpeed *= UpgradeSpeedMultiplier * HullSpeedMultiplier * ClassSpeedMultiplier * Mathf.Clamp(CargoSpeedMultiplier, 0.3f, 1f);
+            float speedChange = (Mathf.Abs(input.y) > 0.01f ? acceleration : deceleration) *
+                Mathf.Clamp(ClassAccelerationMultiplier, 0.2f, 2f) * Manning;
+            targetSpeed *= UpgradeSpeedMultiplier * HullSpeedMultiplier * ClassSpeedMultiplier * Manning * Mathf.Clamp(CargoSpeedMultiplier, 0.3f, 1f);
             currentSpeed = Mathf.MoveTowards(currentSpeed, targetSpeed, speedChange * Time.fixedDeltaTime);
 
             Quaternion yaw = body.rotation * Quaternion.Euler(
-                0f, input.x * turningSpeedDeg * Mathf.Clamp(CrewTurnMultiplier, 0.5f, 1.5f) * ClassTurnMultiplier * Time.fixedDeltaTime, 0f);
+                0f, input.x * turningSpeedDeg * Mathf.Clamp(CrewTurnMultiplier, 0.5f, 1.5f) * ClassTurnMultiplier * Manning * Time.fixedDeltaTime, 0f);
 
             Vector3 next = body.position + (yaw * Vector3.forward) * currentSpeed * Time.fixedDeltaTime + pendingShove;
             pendingShove = Vector3.zero;
             float waterHeight = ocean != null ? ocean.SampleHeight(next.x, next.z, Time.fixedTime) : 0f;
             float follow = 1f - Mathf.Exp(-waterFollowSpeed * Time.fixedDeltaTime);
-            next.y = Mathf.Lerp(body.position.y, waterHeight + floatOffset - HullDraft, follow);
+            next.y = Mathf.Lerp(body.position.y, waterHeight + floatOffset + ClassFloatOffset - HullDraft, follow);
 
             body.MoveRotation(yaw);
             body.MovePosition(next);

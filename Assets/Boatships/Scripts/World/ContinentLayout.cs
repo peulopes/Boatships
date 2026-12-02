@@ -88,6 +88,42 @@ namespace Boatships
         /// <summary>Cities alternate between the eastern and western shores, so both seas have harbours.</summary>
         public static float HarbourYaw(ContinentRegion region) => (int)region % 2 == 1 ? 90f : 270f;
 
+        /// <summary>The nation's colour on the world map; gold (free cities) for None. Each also reads well on the dark sea.</summary>
+        public static Color MapColour(ContinentRegion region)
+        {
+            switch (region)
+            {
+                case ContinentRegion.Polynesia: return new Color(0.2f, 0.8f, 0.75f);
+                case ContinentRegion.Africa: return new Color(0.95f, 0.55f, 0.2f);
+                case ContinentRegion.Iberia: return new Color(0.75f, 0.35f, 0.85f);
+                case ContinentRegion.China: return new Color(0.35f, 0.75f, 0.3f);
+                case ContinentRegion.Japan: return new Color(0.95f, 0.5f, 0.6f);
+                case ContinentRegion.Britain: return new Color(0.35f, 0.5f, 1f);
+                case ContinentRegion.America: return new Color(0.85f, 0.65f, 0.45f);
+                case ContinentRegion.Scandinavia: return new Color(0.55f, 0.85f, 1f);
+                case ContinentRegion.NorthPole: return new Color(0.92f, 0.95f, 1f);
+                default: return new Color(1f, 0.8f, 0.25f);
+            }
+        }
+
+        /// <summary>"Japanese", "Norse": the adjective for a nation's ports and people.</summary>
+        public static string Demonym(ContinentRegion region)
+        {
+            switch (region)
+            {
+                case ContinentRegion.Polynesia: return "Polynesian";
+                case ContinentRegion.Africa: return "Swahili";
+                case ContinentRegion.Iberia: return "Iberian";
+                case ContinentRegion.China: return "Chinese";
+                case ContinentRegion.Japan: return "Japanese";
+                case ContinentRegion.Britain: return "British";
+                case ContinentRegion.America: return "American";
+                case ContinentRegion.Scandinavia: return "Norse";
+                case ContinentRegion.NorthPole: return "Arctic";
+                default: return "Free";
+            }
+        }
+
         // ───────────────────────────── Shape ─────────────────────────────
 
         /// <summary>East–west position of the continent's middle at a latitude. It swings between cities but runs

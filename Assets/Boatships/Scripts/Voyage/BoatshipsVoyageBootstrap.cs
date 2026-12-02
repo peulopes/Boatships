@@ -50,6 +50,10 @@ namespace Boatships
                 flagship.GetComponent<ShipFlooding>(), ocean);
             BoatshipsWorldMapView view = host.AddComponent<BoatshipsWorldMapView>();
             view.Configure(travel, director.World, hud);
+            // Fog of war on the globe: what the flagship has seen stays charted.
+            BoatshipsCharts charts = host.AddComponent<BoatshipsCharts>();
+            charts.Configure(travel, director.World);
+            view.BindCharts(charts);
             // The harbour services screen offers the way back ashore, to the building the player came aboard from.
             travel.BindPortServices(Object.FindAnyObjectByType<PortDemoUI>());
             // Hides islands streaming in around the destination when leaving the map for a local place.

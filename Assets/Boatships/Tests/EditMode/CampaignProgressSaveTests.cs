@@ -45,5 +45,37 @@ namespace Boatships.Tests
             Assert.IsTrue(loaded.encounters[0].defeated);
             Assert.AreEqual(37.5f, loaded.encounters[0].defenderHealth);
         }
+
+        [Test]
+        public void JsonRoundTrip_EncounterVesselClass_IsKeptAndSetsHerCrew()
+        {
+            var record = new EncounterRecord { id = "patrol-1", kind = EncounterKind.Patrol, tier = 2, vesselClass = "atakebune",
+                region = ContinentRegion.Japan, regionChosen = true };
+            record.Muster(new System.Random(7));
+            RegionalShipClass atakebune = BoatshipsRegionalHulls.Find("atakebune");
+            Assert.AreEqual(EncounterRecord.ClassCrew(atakebune, 2), record.crewMax);
+            Assert.GreaterOrEqual(record.crewMax, atakebune.CrewNeeded, "she sails with at least the hands she needs");
+
+            var progress = new CampaignProgress();
+            progress.encounters.Add(record);
+            CampaignProgress loaded = JsonUtility.FromJson<CampaignProgress>(JsonUtility.ToJson(progress));
+            Assert.AreEqual(CampaignProgress.CurrentVersion, loaded.version);
+            Assert.AreSame(atakebune, loaded.encounters[0].VesselClass);
+            StringAssert.Contains("Atakebune", loaded.encounters[0].DisplayName);
+        }
+
+        [Test]
+        public void VersionOneSave_EncounterWithoutAClass_SailsHerRegionsOldClass()
+        {
+            const string v1 = "{\"version\":1,\"encounters\":[{\"id\":\"old\",\"kind\":1,\"tier\":2,\"region\":3,\"regionChosen\":true," +
+                "\"crew\":9,\"crewMax\":13}]}";
+            CampaignProgress loaded = JsonUtility.FromJson<CampaignProgress>(v1);
+            EncounterRecord record = loaded.encounters[0];
+            Assert.IsTrue(string.IsNullOrEmpty(record.vesselClass));
+            Assert.AreSame(BoatshipsRegionalHulls.LegacyClass(ContinentRegion.Iberia), record.VesselClass);
+            record.Muster(new System.Random(1));
+            Assert.AreEqual(9, record.crew, "a mustered crew is kept");
+            Assert.AreEqual(13, record.crewMax);
+        }
     }
 }

@@ -20,9 +20,11 @@ namespace Boatships
     /// <summary>Zoomed-out strategic map: painted archipelago, island and ship markers, pan/zoom/tap input,
     /// Bannerlord-style text menus, plus the small HUD shown while in the local 3D scene.</summary>
     [DefaultExecutionOrder(950)]
-    public sealed class BoatshipsWorldMapView : MonoBehaviour
+    public sealed partial class BoatshipsWorldMapView : MonoBehaviour
     {
-        private const float MapUnits = 1024f;
+        private const float LegacyMapUnits = 1024f;
+        /// <summary>Side of the map in UI units: 1024 for the first archipelago, in proportion for the globe.</summary>
+        private float mapUnits = LegacyMapUnits;
         private const int TextureSize = 512;
         /// <summary>Height of the campaign bar along the bottom of the map.</summary>
         private const float BarHeight = 112f;
@@ -70,6 +72,11 @@ namespace Boatships
         private Text localText;
         private BoatshipsSailingHud sailingHud;
         private readonly List<RectTransform> islandMarkers = new List<RectTransform>();
+        private readonly List<Text> islandLabels = new List<Text>();
+        /// <summary>The zoom from which each island label is shown, matching <see cref="islandLabels"/>.</summary>
+        private readonly List<float> labelZooms = new List<float>();
+        private readonly HashSet<Vector2Int> markedCells = new HashSet<Vector2Int>();
+        private readonly HashSet<Vector2Int> knownCells = new HashSet<Vector2Int>();
         private readonly List<PartyMarker> partyMarkers = new List<PartyMarker>();
         private Vector2 worldMin;
         private float worldSize = 1f;
@@ -122,10 +129,11 @@ namespace Boatships
             content = BoatshipsUI.Rect("Map Content", viewport);
             content.anchorMin = content.anchorMax = new Vector2(0.5f, 0.5f);
             content.pivot = new Vector2(0.5f, 0.5f);
-            content.sizeDelta = new Vector2(MapUnits, MapUnits);
+            content.sizeDelta = new Vector2(mapUnits, mapUnits);
             terrain = BoatshipsUI.Rect("Archipelago", content, typeof(RawImage)).GetComponent<RawImage>();
             BoatshipsUI.Stretch(terrain.rectTransform);
             terrain.raycastTarget = false;
+            BuildGlobeLayers();
             sight = MarkerImage("Sight", content, BoatshipsUI.Circle, new Color(1f, 1f, 1f, 0.05f)).rectTransform;
             islandLayer = Layer("Islands");
             route = MarkerImage("Route", content, null, new Color(1f, 1f, 1f, 0.55f)).rectTransform;
@@ -381,6 +389,7 @@ namespace Boatships
             if (textureSeed != world.Seed) return;
             HandlePinch();
             UpdateMarkers();
+            UpdateGlobeLayers();
             if (Time.unscaledTime >= nextStatus) { nextStatus = Time.unscaledTime + 0.2f; UpdateTexts(); }
         }
 
@@ -452,6 +461,9 @@ namespace Boatships
             float cell = world.CellSize;
             worldMin = new Vector2(-world.HalfExtent - cell * 0.5f, -world.HalfExtent - cell * 0.5f);
             worldSize = world.SideLength + cell * 0.5f;
+            // The globe is far too big to paint in one frame: it is painted a few rows at a time instead.
+            if (world.IsGlobe) { BeginGlobeTerrain(); return; }
+            ShowLegacyMap();
             float[] heights = new float[TextureSize * TextureSize];
             IslandBiome[] biomes = new IslandBiome[heights.Length];
             float step = worldSize / TextureSize;
@@ -524,18 +536,17 @@ namespace Boatships
             follow = true;
         }
 
-        private Vector2 WorldToMap(Vector2 point) => ((point - worldMin) / worldSize - new Vector2(0.5f, 0.5f)) * MapUnits;
-        private Vector2 MapToWorld(Vector2 local) => worldMin + (local / MapUnits + new Vector2(0.5f, 0.5f)) * worldSize;
-        private float WorldToMapLength(float length) => length / worldSize * MapUnits;
+        private Vector2 WorldToMap(Vector2 point) => ((point - worldMin) / worldSize - new Vector2(0.5f, 0.5f)) * mapUnits;
+        private Vector2 MapToWorld(Vector2 local) => worldMin + (local / mapUnits + new Vector2(0.5f, 0.5f)) * worldSize;
+        private float WorldToMapLength(float length) => length / worldSize * mapUnits;
 
         // ───────────────────────────── Markers ─────────────────────────────
 
         private void UpdateMarkers()
         {
-            float minimumZoom = Mathf.Max(0.5f, viewport.rect.height / MapUnits * 0.9f);
-            zoom = Mathf.Clamp(zoom, minimumZoom, 7f);
+            zoom = Mathf.Clamp(zoom, MinimumZoom, 7f);
             if (travel.Live && follow) focus = Vector2.Lerp(focus, WorldToMap(travel.Position), 1f - Mathf.Exp(-8f * Time.unscaledDeltaTime));
-            float limit = MapUnits * 0.5f;
+            float limit = mapUnits * 0.5f;
             focus = new Vector2(Mathf.Clamp(focus.x, -limit, limit), Mathf.Clamp(focus.y, -limit, limit));
             content.localScale = Vector3.one * zoom;
             content.anchoredPosition = -focus * zoom;
@@ -613,47 +624,73 @@ namespace Boatships
             return new PartyMarker { Root = root, Icon = icon, Label = label };
         }
 
+        /// <summary>Markers for charted islands. A new discovery only adds its own marker; a forced refresh (new world,
+        /// conquered port) rebuilds them all. On the globe, labels appear by zoom: capitals always, then ports, then the rest.</summary>
         private void RebuildIslandMarkers(int discoveries, float inverse)
         {
-            bool rebuild = discoveries != markerDiscoveries;
+            // Fewer discoveries than before means another campaign was loaded: start the markers again.
+            bool full = markerDiscoveries < 0 || discoveries < markerDiscoveries;
+            bool changed = full || discoveries != markerDiscoveries;
             markerDiscoveries = discoveries;
-            if (rebuild)
+            if (full)
             {
                 foreach (RectTransform marker in islandMarkers) if (marker != null) Destroy(marker.gameObject);
                 islandMarkers.Clear();
-                List<Vector2Int> known = travel.Economy.Campaign.discovered;
+                islandLabels.Clear();
+                labelZooms.Clear();
+                markedCells.Clear();
+            }
+            if (changed)
+            {
+                knownCells.Clear();
+                foreach (Vector2Int cell in travel.Economy.Campaign.discovered) knownCells.Add(cell);
                 foreach (ArchipelagoWorld.IslandSite site in world.Islands)
-                {
-                    if (!known.Contains(site.Cell)) continue;
-                    RectTransform root = BoatshipsUI.Rect("Island " + site.Cell, islandLayer);
-                    root.anchorMin = root.anchorMax = new Vector2(0.5f, 0.5f);
-                    root.anchoredPosition = WorldToMap(site.Center);
-                    root.sizeDelta = new Vector2(20f, 20f);
-                    if (site.Kind != IslandKind.Deserted)
-                    {
-                        Color color = site.Kind == IslandKind.PortSite ? new Color(1f, 0.8f, 0.25f) :
-                            site.Kind == IslandKind.PirateBaseSite ? new Color(0.9f, 0.15f, 0.12f) : new Color(1f, 1f, 0.55f);
-                        // Conquered ports fly the player's colours on the map.
-                        Color? owner = PortColorOverride != null ? PortColorOverride(site.Cell) : null;
-                        if (owner.HasValue) color = owner.Value;
-                        Image icon = MarkerImage("Icon", root, BoatshipsUI.Diamond, color);
-                        icon.rectTransform.sizeDelta = new Vector2(22f, 22f);
-                        icon.gameObject.AddComponent<Outline>().effectColor = new Color(0f, 0f, 0f, 0.7f);
-                    }
-                    Text label = BoatshipsUI.Label(BoatshipsNames.Island(site), root,
-                        site.Kind == IslandKind.PortSite ? 22 : 18, TextAnchor.LowerCenter);
-                    label.color = site.Kind == IslandKind.PortSite ? Color.white : new Color(0.9f, 0.92f, 0.85f);
-                    label.horizontalOverflow = HorizontalWrapMode.Overflow;
-                    label.rectTransform.anchorMin = label.rectTransform.anchorMax = new Vector2(0.5f, 1f);
-                    label.rectTransform.pivot = new Vector2(0.5f, 0f);
-                    label.rectTransform.sizeDelta = new Vector2(300f, 30f);
-                    label.rectTransform.anchoredPosition = new Vector2(0f, 4f);
-                    label.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(1.5f, -1.5f);
-                    islandMarkers.Add(root);
-                }
+                    if (knownCells.Contains(site.Cell) && markedCells.Add(site.Cell)) AddIslandMarker(site);
             }
             foreach (RectTransform marker in islandMarkers) marker.localScale = Vector3.one * inverse;
+            for (int i = 0; i < islandLabels.Count; i++)
+            {
+                bool shown = zoom >= labelZooms[i];
+                if (islandLabels[i].gameObject.activeSelf != shown) islandLabels[i].gameObject.SetActive(shown);
+            }
         }
+
+        private void AddIslandMarker(ArchipelagoWorld.IslandSite site)
+        {
+            bool globe = world.IsGlobe;
+            bool capital = globe && site.OnContinent;
+            RectTransform root = BoatshipsUI.Rect("Island " + site.Cell, islandLayer);
+            root.anchorMin = root.anchorMax = new Vector2(0.5f, 0.5f);
+            root.anchoredPosition = WorldToMap(site.Center);
+            root.sizeDelta = new Vector2(20f, 20f);
+            if (site.Kind != IslandKind.Deserted)
+            {
+                Color color = site.Kind == IslandKind.PortSite ? PortColour(site) :
+                    site.Kind == IslandKind.PirateBaseSite ? new Color(0.9f, 0.15f, 0.12f) : new Color(1f, 1f, 0.55f);
+                // Conquered ports fly the player's colours on the map.
+                Color? owner = PortColorOverride != null ? PortColorOverride(site.Cell) : null;
+                if (owner.HasValue) color = owner.Value;
+                Image icon = MarkerImage("Icon", root, BoatshipsUI.Diamond, color);
+                icon.rectTransform.sizeDelta = capital ? new Vector2(32f, 32f) : new Vector2(22f, 22f);
+                icon.gameObject.AddComponent<Outline>().effectColor = new Color(0f, 0f, 0f, 0.7f);
+            }
+            Text label = BoatshipsUI.Label(BoatshipsNames.Island(site), root,
+                capital ? 26 : site.Kind == IslandKind.PortSite ? 22 : 18, TextAnchor.LowerCenter);
+            label.color = site.Kind == IslandKind.PortSite ? Color.white : new Color(0.9f, 0.92f, 0.85f);
+            label.horizontalOverflow = HorizontalWrapMode.Overflow;
+            label.rectTransform.anchorMin = label.rectTransform.anchorMax = new Vector2(0.5f, 1f);
+            label.rectTransform.pivot = new Vector2(0.5f, 0f);
+            label.rectTransform.sizeDelta = new Vector2(300f, 30f);
+            label.rectTransform.anchoredPosition = new Vector2(0f, capital ? 9f : 4f);
+            label.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(1.5f, -1.5f);
+            islandMarkers.Add(root);
+            islandLabels.Add(label);
+            labelZooms.Add(!globe || capital ? 0f : site.Kind == IslandKind.PortSite ? 0.6f : 2.2f);
+        }
+
+        /// <summary>A port's marker colour: its nation's on the globe, gold for free cities and the first archipelago's ports.</summary>
+        private static Color PortColour(ArchipelagoWorld.IslandSite site) =>
+            GlobeGeography.Active != null && site.Nation != ContinentRegion.None ? ContinentLayout.MapColour(site.Nation) : new Color(1f, 0.8f, 0.25f);
 
         // ───────────────────────────── Input ─────────────────────────────
 
@@ -667,7 +704,7 @@ namespace Boatships
         internal void Zoom(float factor, Vector2 screenPoint)
         {
             if (MenuOpen) return;
-            float next = Mathf.Clamp(zoom * factor, 0.5f, 7f);
+            float next = Mathf.Clamp(zoom * factor, MinimumZoom, 7f);
             if (RectTransformUtility.ScreenPointToLocalPointInRectangle(content, screenPoint, null, out Vector2 pivot) && !follow)
                 focus = pivot - (pivot - focus) * (zoom / next);
             zoom = next;
@@ -705,7 +742,7 @@ namespace Boatships
             if (MenuOpen || !travel.Live) return;
             if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(content, screenPoint, null, out Vector2 local)) return;
             Vector2 point = MapToWorld(local);
-            float hit = 34f / zoom / MapUnits * worldSize;
+            float hit = 34f / zoom / mapUnits * worldSize;
             MapParty bestParty = null;
             float bestDistance = hit;
             foreach (MapParty party in travel.Parties)
@@ -719,6 +756,8 @@ namespace Boatships
             foreach (ArchipelagoWorld.IslandSite site in world.Islands)
             {
                 if (Vector2.Distance(site.Center, point) > site.Radius * 0.85f + hit * 0.5f) continue;
+                // Nothing under the fog can be picked out: a tap there just sets a course into the unknown.
+                if (charts != null && !charts.IsExplored(site.Center)) continue;
                 SelectIsland(site);
                 return;
             }
@@ -755,7 +794,7 @@ namespace Boatships
                 bool known = travel.Economy.Campaign.discovered.Contains(site.Cell);
                 selectionTitle.text = known ? BoatshipsNames.Island(site) : "Uncharted island";
                 string kind = !known ? "Nobody has charted this island yet." :
-                    site.Kind == IslandKind.PortSite ? BoatshipsFactions.Name(BoatshipsFactions.OfPort(site.Cell)) + " port" :
+                    site.Kind == IslandKind.PortSite ? PortDescription(site) :
                     site.Kind == IslandKind.PirateBaseSite ? "Pirate haven" :
                     site.Kind == IslandKind.TreasureSite ? "Rumoured treasure" : "Deserted " + site.Biome.ToString().ToLowerInvariant() + " " + ProceduralIslandChunk.ShapeName(site);
                 float distance = Vector2.Distance(travel.Position, site.Center);
@@ -791,10 +830,22 @@ namespace Boatships
             ClearSelection();
         }
 
+        /// <summary>"Royal Navy port", or on the globe "Capital of Japan — Royal Navy", "British port — Royal Navy",
+        /// "Free city — Free Ports": who a port belongs to, and the faction holding it now.</summary>
+        private string PortDescription(ArchipelagoWorld.IslandSite site)
+        {
+            string faction = BoatshipsFactions.Name(BoatshipsFactions.OfPort(site.Cell));
+            if (!world.IsGlobe) return faction + " port";
+            ContinentRegion nation = site.Nation;
+            if (nation == ContinentRegion.None) return "Free city — " + faction;
+            return (site.OnContinent ? "Capital of " + ContinentLayout.Name(nation) : ContinentLayout.Demonym(nation) + " port") + " — " + faction;
+        }
+
         private void OnDestroy()
         {
             BoatshipsUIModals.Unregister(this);
             if (terrainTexture != null) Destroy(terrainTexture);
+            DestroyGlobeLayers();
         }
     }
 

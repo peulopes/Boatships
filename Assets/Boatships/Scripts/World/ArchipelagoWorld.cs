@@ -5,13 +5,14 @@ using UnityEngine;
 namespace Boatships
 {
     public enum IslandKind { Deserted, PortSite, PirateBaseSite, TreasureSite }
-    public enum IslandBiome { Tropical, Volcanic, Frozen }
+    /// <summary>Climate of an island or coast. Values are part of world generation: append, never reorder.</summary>
+    public enum IslandBiome { Tropical, Volcanic, Frozen, Temperate }
 
     /// <summary>Seeded finite archipelago. Generated chunks are disposable views;
     /// island locations and kinds are deterministic from seed + cell coordinates.
     /// No changes to the existing OceanWaves or Ship controllers are required.</summary>
     [DisallowMultipleComponent]
-    public sealed class ArchipelagoWorld : MonoBehaviour
+    public sealed partial class ArchipelagoWorld : MonoBehaviour
     {
         [Serializable]
         public struct IslandSite
@@ -27,8 +28,19 @@ namespace Boatships
             /// <summary>Half the side of the terrain square built for this site; 0 means its radius. Continent cells
             /// fill their whole cell, so neighbouring rows join into one coast.</summary>
             public float TerrainHalfSize;
+            /// <summary>The nation holding a port on the globe (None: a free city, or nobody's island).</summary>
+            public ContinentRegion Owner;
+            /// <summary>The nation whose home waters the site lies in, on the globe.</summary>
+            public ContinentRegion Waters;
+            /// <summary>Compass bearing (degrees) from a mainland town's centre to its harbour.</summary>
+            public float HarbourBearing;
 
+            /// <summary>A region's capital city (on the first archipelago's continent, one per region).</summary>
             public bool OnContinent => Region != ContinentRegion.None;
+            /// <summary>A town on a coast rather than an island: its terrain fills its whole cell.</summary>
+            public bool Mainland => TerrainHalfSize > 0f || Region != ContinentRegion.None;
+            /// <summary>The nation a place belongs to: a capital's region, or a port's owner.</summary>
+            public ContinentRegion Nation => Region != ContinentRegion.None ? Region : Owner;
         }
 
         /// <summary>A rock standing in open water off an island's coast, seen from above.</summary>
@@ -101,9 +113,10 @@ namespace Boatships
         /// <summary>True when this world has the continent (every campaign world does).</summary>
         public bool HasContinent => campaignBiomes;
 
-        /// <summary>Where a ship should steer next on its way to <paramref name="goal"/>: through a strait when the
-        /// continent stands between them, otherwise straight for the goal.</summary>
+        /// <summary>Where a ship should steer next on its way to <paramref name="goal"/>: along the sea lanes around any
+        /// land between them (through a strait of the first archipelago's continent), otherwise straight for the goal.</summary>
         public Vector2 RouteGoal(Vector2 from, Vector2 goal) =>
+            routes != null ? routes.RouteGoal(from, goal) :
             HasContinent ? ContinentLayout.RouteGoal(seed, from, goal, cellSize) : goal;
 
         public int Seed => seed;
@@ -111,6 +124,13 @@ namespace Boatships
         {
             if (started) Regenerate(newSeed);
             else seed = newSeed;
+        }
+
+        /// <summary>Picks the seed and the layout together (a saved world keeps the layout it was made with).</summary>
+        public void UseSeed(int newSeed, WorldLayout newLayout)
+        {
+            layout = newLayout;
+            UseSeed(newSeed);
         }
         public int LoadedChunkCount => activeChunks.Count;
         /// <summary>True when no island in the streaming area is still waiting to be built (always true while suspended).</summary>
@@ -178,6 +198,8 @@ namespace Boatships
             sites.Clear();
             stale.Clear();
             lastCell = new Vector2Int(int.MinValue, int.MinValue);
+            ClearGlobe();
+            if (IsGlobe) { GenerateGlobe(); return; }
             // One cell row per continent region (the scene's grid size is for the prototype worlds).
             if (HasContinent) cellsPerAxis = ContinentLayout.CellsPerAxis;
             BoatshipsFactions.ContinentActive = HasContinent;
@@ -210,6 +232,12 @@ namespace Boatships
                     Biome = HasContinent ? ContinentLayout.IslandBiomeAt(z, (uint)StableHash(seed + 91, x, z)) : IslandBiome.Tropical
                 });
             }
+            FillSiteGrid(lower);
+        }
+
+        /// <summary>Indexes the sites by cell for the shore checks, then streams in the player's surroundings.</summary>
+        private void FillSiteGrid(int lower)
+        {
             gridLower = lower;
             siteGrid = new IslandSite[cellsPerAxis * cellsPerAxis];
             siteGridUsed = new bool[siteGrid.Length];
@@ -240,7 +268,8 @@ namespace Boatships
                 DetailSeed = StableHash(seed + 71, cell.x, cell.y),
                 Biome = ContinentLayout.Biome(region),
                 Region = region,
-                TerrainHalfSize = cellSize * 0.5f
+                TerrainHalfSize = cellSize * 0.5f,
+                HarbourBearing = ContinentLayout.HarbourYaw(region)
             });
         }
 
@@ -292,7 +321,7 @@ namespace Boatships
             for (int x = cell.x - streamingRadius; x <= cell.x + streamingRadius; x++)
             {
                 Vector2Int c = new Vector2Int(x, z);
-                if (activeChunks.ContainsKey(c) || !sites.ContainsKey(c)) continue;
+                if (activeChunks.ContainsKey(c) || !HasChunk(c)) continue;
                 if (cachedChunks.TryGetValue(c, out GameObject cached) && cached != null)
                 {
                     cachedChunks.Remove(c);
@@ -317,8 +346,9 @@ namespace Boatships
 
         private void BuildChunk(Vector2Int c)
         {
-            if (!sites.TryGetValue(c, out IslandSite island)) return;
-            GameObject go = new GameObject($"Island_{c.x}_{c.y}_{island.Kind}");
+            bool land = false;
+            if (!sites.TryGetValue(c, out IslandSite island) && !(land = TryLandChunk(c, out island))) return;
+            GameObject go = new GameObject(land ? $"Land_{c.x}_{c.y}" : $"Island_{c.x}_{c.y}_{island.Kind}");
             go.transform.SetParent(transform, false);
             go.transform.position = new Vector3(island.Center.x, 0f, island.Center.y);
             ProceduralIslandChunk chunk = go.AddComponent<ProceduralIslandChunk>();
@@ -331,6 +361,7 @@ namespace Boatships
 
         public bool TryNearestIsland(Vector3 position, out IslandSite best)
         {
+            if (geography != null) return TryNearestByCells(new Vector2(position.x, position.z), false, default, out best);
             best = default(IslandSite);
             float shortest = float.MaxValue;
             bool found = false;
@@ -349,6 +380,7 @@ namespace Boatships
         /// The list is seed-based logical world state; no GameObject/chunk needs to be active.</summary>
         public bool TryNearestIslandOfKind(Vector3 position, IslandKind kind, out IslandSite best)
         {
+            if (geography != null) return TryNearestByCells(new Vector2(position.x, position.z), true, kind, out best);
             best = default(IslandSite);
             float shortest = float.MaxValue;
             bool found = false;
@@ -391,7 +423,8 @@ namespace Boatships
             position.x = Mathf.Clamp(position.x, -edge, edge);
             position.z = Mathf.Clamp(position.z, -edge, edge);
             Vector2 p = new Vector2(position.x, position.z);
-            if (clearance < cellSize * 0.5f && siteGrid.Length == cellsPerAxis * cellsPerAxis)
+            if (geography != null) p = ConstrainOnGlobe(p, clearance, rocks, ref struck);
+            else if (clearance < cellSize * 0.5f && siteGrid.Length == cellsPerAxis * cellsPerAxis)
             {
                 // An island (centre jittered by at most 11% of a cell, radius at most 32%) can only reach points in
                 // its own and the neighbouring cells, so only those nine cells need checking. Called many times a

@@ -53,6 +53,8 @@ namespace Boatships
         public bool BoardingAllowed { get; set; } = true;
 
         private readonly List<BoatshipsDeckCannon> cannons = new List<BoatshipsDeckCannon>();
+        /// <summary>The largest classes carry five guns a side; more would crowd the deck crew.</summary>
+        private const int MaxDeckGuns = 10;
         private readonly List<BoatshipsDeckFighter> sailors = new List<BoatshipsDeckFighter>();
         private readonly Dictionary<BoatshipsDeckFighter, Task> tasks = new Dictionary<BoatshipsDeckFighter, Task>();
         private readonly List<ShipFlooding.Breach> breaches = new List<ShipFlooding.Breach>();
@@ -519,7 +521,7 @@ namespace Boatships
             // Command-view gun mounts (the player's shipyard cannons) become hand-worked deck guns.
             foreach (Transform child in hull)
             {
-                if (cannons.Count >= 8) break;
+                if (cannons.Count >= MaxDeckGuns) break;
                 if (!child.gameObject.activeInHierarchy || child.Find("Barrel") == null || child.GetComponent<BoatshipsDeckCannon>() != null) continue;
                 HideRenderers(child);
                 cannons.Add(BoatshipsDeckCannon.CreateAt(Deck, Deck.Nearest(Deck.ToLocal(child.position)),
@@ -536,7 +538,7 @@ namespace Boatships
                         HideRenderers(part);
                 foreach (Transform muzzle in ai.Muzzles)
                 {
-                    if (muzzle == null || cannons.Count >= 8) continue;
+                    if (muzzle == null || cannons.Count >= MaxDeckGuns) continue;
                     Vector3 local = Deck.ToLocal(muzzle.position);
                     int side = local.x >= 0f ? 1 : -1;
                     Vector3 rail = Deck.Nearest(new Vector3(local.x, Deck.Top, local.z));
