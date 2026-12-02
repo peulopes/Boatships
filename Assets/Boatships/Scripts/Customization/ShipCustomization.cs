@@ -459,6 +459,66 @@ namespace Boatships
             return count;
         }
 
+        // ───────────────────────── Fitting by slot (the dry dock) ─────────────────────────
+
+        /// <summary>The equipment mounted in a hull slot, or null when the slot is empty.</summary>
+        public ShipEquipmentDefinition InstalledAt(string slotId)
+        {
+            foreach (Placement p in installed) if (p.hardpointId == slotId) return p.definition;
+            return null;
+        }
+
+        /// <summary>True when the piece in a slot was paid for from the stores, so taking it off returns its cost.
+        /// Pieces that came with the ship are scrapped when removed.</summary>
+        public bool RefundsOnRemoval(string slotId)
+        {
+            foreach (Placement p in installed) if (p.hardpointId == slotId) return p.paidFromInventory;
+            return false;
+        }
+
+        /// <summary>False when the deck under a cannon port or upgrade slot has been shot away, so nothing can stand there.</summary>
+        public bool SlotHasDeck(string slotId)
+        {
+            HullHardpoint slot = hull != null && hull.Definition != null ? FindSlot(slotId) : null;
+            return slot != null && (!DeckMounted(slot.type) || DeckIntact(slot));
+        }
+
+        /// <summary>Mounts equipment in a slot, swapping out (and returning to the stores) a different piece already there.
+        /// The slot keeps its old piece when the new one cannot be paid for.</summary>
+        public bool FitSlot(string slotId, ShipEquipmentDefinition definition)
+        {
+            if (hull == null || hull.Definition == null || definition == null || !IsSlotted(definition)) return false;
+            HullHardpoint slot = FindSlot(slotId);
+            if (slot == null || slot.type != SlotType(definition)) return false;
+            if (!AuthorizedToBuild) { Status = "Dock at a port and open its shipyard to modify equipment."; return false; }
+            if (DeckMounted(slot.type) && !DeckIntact(slot)) { Status = "The deck there is shot away. Repair the hull first."; return false; }
+            ShipEquipmentDefinition current = InstalledAt(slotId);
+            if (current == definition) { Status = definition.DisplayName + " is already mounted there."; return false; }
+            if (inventory != null && chargeForNewPlacements && !inventory.CanAffordEquipment(definition.Kind))
+            {
+                Status = "Not enough in the stores. " + inventory.EquipmentCostText(definition.Kind) + ".";
+                return false;
+            }
+            if (current != null) RemoveHardpoint(slotId);
+            if (!TryInstallHardpoint(definition, slotId)) return false;
+            Status = definition.DisplayName + " mounted.";
+            return true;
+        }
+
+        /// <summary>Takes the equipment off a cannon port or upgrade slot. Masts and rudders are never removed here.</summary>
+        public bool ClearSlot(string slotId)
+        {
+            HullHardpoint slot = hull != null && hull.Definition != null ? FindSlot(slotId) : null;
+            if (slot == null || !DeckMounted(slot.type)) return false;
+            if (!AuthorizedToBuild) { Status = "Dock at a port and open its shipyard to modify equipment."; return false; }
+            ShipEquipmentDefinition current = InstalledAt(slotId);
+            if (current == null) return false;
+            bool refunded = RefundsOnRemoval(slotId);
+            if (!RemoveHardpoint(slotId)) return false;
+            Status = current.DisplayName + (refunded ? " returned to the stores." : " scrapped.");
+            return true;
+        }
+
         /// <summary>Nearest deck slot of a type to a hull-local deck point, within half a metre.</summary>
         private HullHardpoint SlotNear(Vector3 local, HullHardpointType type)
         {

@@ -243,7 +243,7 @@ namespace Boatships
                 MakeSlider("Across hull (X)", 0, definition.Width - 1, cell.x, true, v => cell.x = Mathf.RoundToInt(v));
                 MakeSlider("Hull layer (Y)", 0, definition.Height - 1, cell.y, true, v => cell.y = Mathf.RoundToInt(v));
                 MakeSlider("Along hull (Z)", 0, definition.Length - 1, cell.z, true, v => cell.z = Mathf.RoundToInt(v));
-                MakeButton("Open Shipyard", content, () => { docking.OpenShipyard(); });
+                MakeButton("Open Shipyard", content, () => { if (!docking.IsDocked) return; Close(); docking.OpenShipyard(); });
                 MakeButton("Add block — 1 wood", content, () => construction.Edit(cell.x, cell.y, cell.z, true));
                 MakeButton("Remove block", content, () => construction.Edit(cell.x, cell.y, cell.z, false));
             }

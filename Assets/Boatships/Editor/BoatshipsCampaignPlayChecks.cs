@@ -122,6 +122,164 @@ namespace Boatships.Editor
                 "Selling silk did not lower what the port pays for it.");
         }
 
+        /// <summary>The shipwright's dry dock and the campaign screen's Open Shipyard both open the dry dock: its camera
+        /// takes over the view and the flagship is drawn on her keel blocks with shipwrights at work round her. A gun port
+        /// is armed and cleared, a paint is bought and saved in the captain's colours, the upgrades agree with the
+        /// journal, the campaign menu can be opened over the dock, and leaving gives the view back with the real ship
+        /// still at her moorings.</summary>
+        private static async Task CheckDryDock(PortDocking docking, PortEconomy economy, BoatshipsSaveCoordinator saves)
+        {
+            BoatshipsDryDock dock = Object.FindAnyObjectByType<BoatshipsDryDock>();
+            BoatshipsTravelController travel = Object.FindAnyObjectByType<BoatshipsTravelController>();
+            BoatshipsCampaignHUD campaignHud = Object.FindAnyObjectByType<BoatshipsCampaignHUD>();
+            BoatshipsMobilePresentation presentation = Object.FindAnyObjectByType<BoatshipsMobilePresentation>();
+            Check(dock != null && travel != null, "The dry dock was not installed.");
+            Check(docking.IsDocked, "The flagship was not docked to visit the dry dock.");
+            Transform ship = Object.FindAnyObjectByType<BoatshipsCrewProgression>().transform;
+            ShipCustomization shipyard = ship.GetComponent<ShipCustomization>();
+            VoxelHull hull = ship.GetComponentInChildren<VoxelHull>();
+            Camera main = Camera.main;
+            economy.TryAdjustGold(1500); // the refits below are paid for, whatever the voyage so far has earned
+            // A story menu the voyage so far left open would sit over the dock until answered: close it first.
+            BoatshipsWorldMapView view = Object.FindAnyObjectByType<BoatshipsWorldMapView>();
+            Transform menu = view != null ? view.transform.Find("Boatships Menus/Safe Area/Map Menu") : null;
+            if (menu != null && menu.gameObject.activeSelf)
+            {
+                Text title = menu.GetComponentInChildren<Text>();
+                Debug.Log("Dry dock check: closed the menu \"" + (title != null ? title.text : "") + "\" left open by the voyage.");
+                menu.gameObject.SetActive(false);
+            }
+
+            Check(travel.OpenDryDockForTesting() && dock.IsOpen && travel.Mode == TravelMode.Port,
+                "The shipwright's \"Take her into the dry dock\" did not open the dry dock in port.");
+            Check(dock.ShowCamera.enabled && Camera.main == null && (main == null || !main.enabled),
+                "The dry dock's camera did not take over the view.");
+            await Task.Delay(300);
+            dock.Leave();
+            Check(!dock.IsOpen && !travel.InShipyard && docking.IsDocked && travel.Mode == TravelMode.Port && !dock.ShowCamera.enabled &&
+                (main == null || main.enabled), "Leaving the dry dock did not return to the harbour.");
+            bool canvasShown = presentation.Canvas.enabled;
+
+            campaignHud.OpenCampaignPage(BoatshipsCampaignHUD.HullPage);
+            Transform open = presentation.SafeRoot.Find("Campaign Overlay/Campaign Panel/Scroll View/Content/Open Shipyard");
+            Check(open != null, "The campaign screen's hull page had no Open Shipyard button in port.");
+            open.GetComponent<Button>().onClick.Invoke();
+            Check(!campaignHud.BlockingOverlayOpen && dock.IsOpen && travel.InShipyard, "Open Shipyard did not take the ship into the dry dock.");
+            Vector3 moored = ship.position;
+            Check(dock.ShowCamera != null && dock.ShowCamera.enabled && Camera.main == null && (main == null || !main.enabled),
+                "The dry dock's camera did not take over the view.");
+            Check(!presentation.Canvas.enabled, "The harbour screens stayed up over the dry dock.");
+            Check(dock.MirroredParts > 0, "The flagship was not shown in the dry dock.");
+            Check(dock.Stage.GetComponentsInChildren<BoatshipsDockWorker>().Length >= 5, "No shipwrights were at work in the dry dock.");
+            await Task.Delay(1600);
+            RenderDryDock(dock, "Paint");
+
+            // Arm a gun port and clear it again (or the other way round), through the dock's own purchases.
+            dock.ShowCategory(DryDockCategory.Armament);
+            DryDockGroup port = null;
+            foreach (DryDockGroup group in dock.Shop.Groups)
+                if (group.Options.Count == 2 && group.Options[1].State != DryDockOptionState.Locked) { port = group; break; }
+            Check(port != null, "The dry dock listed no gun port to arm.");
+            int guns = shipyard.CountInstalled(HullHardpointType.Cannon);
+            bool mounted = port.Options[1].State == DryDockOptionState.Current;
+            string portName = port.Name;
+            int parts = dock.MirroredParts;
+            Check(dock.Purchase(port.Options[mounted ? 0 : 1]) &&
+                shipyard.CountInstalled(HullHardpointType.Cannon) == guns + (mounted ? -1 : 1) && dock.MirroredParts != parts,
+                "Refitting " + portName + " in the dry dock did not change her guns. " + dock.Shop.LastMessage);
+            port = DryDockGroupNamed(dock.Shop, portName);
+            Check(port != null && dock.Purchase(port.Options[mounted ? 1 : 0]) && shipyard.CountInstalled(HullHardpointType.Cannon) == guns,
+                "Refitting " + portName + " back did not restore her guns. " + dock.Shop.LastMessage);
+            Check(dock.Shop.Stats.Guns == guns, "The dry dock's firepower did not count the guns aboard.");
+            await Task.Delay(1400);
+            RenderDryDock(dock, "Armament");
+
+            // A deck slot's choices, with a fitting highlighted so the stats show what it would change.
+            dock.ShowCategory(DryDockCategory.Fittings);
+            if (dock.Shop.Groups.Count > 0)
+            {
+                dock.OpenPart(0);
+                List<DryDockOption> fittings = dock.Shop.Groups[0].Options;
+                int pick = fittings.FindIndex(option => option.State == DryDockOptionState.Available && option.Icon == DryDockIcon.Crate);
+                if (pick >= 0) dock.Highlight(pick);
+                await Task.Delay(1400);
+                RenderDryDock(dock, "Fittings");
+            }
+
+            dock.ShowCategory(DryDockCategory.Upgrades);
+            DryDockGroup timbers = DryDockGroupNamed(dock.Shop, "Hull timbers");
+            BoatshipsCampaignJournal journal = Object.FindAnyObjectByType<BoatshipsCampaignJournal>();
+            Check(timbers != null && timbers.Options.Count == BoatshipsCampaignJournal.MaxUpgradeLevel &&
+                (journal.UpgradeLevel(BoatshipsCampaignJournal.HullUpgrade) >= 1) == (timbers.Options[0].State == DryDockOptionState.Current),
+                "The dry dock's hull upgrades did not match the campaign journal.");
+            await Task.Delay(1400);
+            RenderDryDock(dock, "Upgrades");
+
+            dock.ShowCategory(DryDockCategory.Shipwright);
+            Check(DryDockGroupNamed(dock.Shop, "Hull repairs") != null && DryDockGroupNamed(dock.Shop, "New hull") != null,
+                "The dry dock's shipwright listed no repairs or hulls.");
+            await Task.Delay(1400);
+            RenderDryDock(dock, "Shipwright");
+
+            // A new coat of paint, bought in the dock, is the captain's and goes into the save.
+            dock.ShowCategory(DryDockCategory.Paint);
+            DryDockGroup hullPaint = DryDockGroupNamed(dock.Shop, "Hull paint");
+            Check(hullPaint != null, "The dry dock had no hull paints.");
+            for (int i = 0; i < dock.Shop.Groups.Count; i++) if (dock.Shop.Groups[i] == hullPaint) dock.OpenPart(i);
+            int paintIndex = hullPaint.Options.FindIndex(option => option.State == DryDockOptionState.Available && option.Name == "Oxblood red");
+            if (paintIndex < 0) paintIndex = hullPaint.Options.FindIndex(option => option.State == DryDockOptionState.Available && option.Livery.HullPainted);
+            Check(paintIndex >= 0, "The dry dock offered no new hull paint.");
+            DryDockOption paint = hullPaint.Options[paintIndex];
+            dock.Highlight(paintIndex);
+            await Task.Delay(1400);
+            RenderDryDock(dock, "Paint choices");
+            int goldBeforePaint = economy.Gold;
+            Check(dock.Purchase(paint) && economy.Gold == goldBeforePaint - BoatshipsLivery.HullPaintPrice,
+                "Painting the hull in the dry dock did not charge the painters' price. " + dock.Shop.LastMessage);
+            ShipLivery livery = travel.Character.Livery;
+            Check(livery.HullPainted && livery.Hull == paint.Livery.Hull, "The new hull paint was not the captain's colours.");
+            Check(saves.SaveCheckpoint(), "Could not save the repainted ship.");
+            CharacterProfile savedProfile = JsonUtility.FromJson<CharacterProfile>(BoatshipsSaveStore.Read(
+                Path.Combine(Application.persistentDataPath, "boatships_character_v1_" + saves.WorldSeed + ".json")));
+            Check(savedProfile != null && savedProfile.version == CharacterProfile.CurrentVersion && savedProfile.hullPainted &&
+                savedProfile.hullColor == paint.Livery.Hull, "The hull paint was not saved with the captain.");
+
+            // The campaign menu opens over the dock and closes back to it.
+            campaignHud.OpenCampaignPage(BoatshipsCampaignHUD.HelpPage);
+            await Task.Delay(200);
+            Check(presentation.Canvas.enabled && dock.IsOpen, "The campaign menu could not be opened over the dry dock.");
+            presentation.SafeRoot.Find("Campaign Overlay/Campaign Panel/Return to game  [Esc]").GetComponent<Button>().onClick.Invoke();
+            await Task.Delay(200);
+            Check(!presentation.Canvas.enabled && dock.IsOpen, "Closing the campaign menu did not return to the dry dock.");
+
+            dock.Leave();
+            Check(!dock.IsOpen && !travel.InShipyard && docking.IsDocked && travel.Mode == TravelMode.Port,
+                "Leaving the dry dock again did not return to the harbour.");
+            Check(!dock.ShowCamera.enabled && (main == null || main.enabled) && presentation.Canvas.enabled == canvasShown,
+                "Leaving the dry dock did not give the view back.");
+            Check((ship.position - moored).sqrMagnitude < 1f && hull != null, "The real flagship left her moorings while in the dry dock.");
+        }
+
+        private static DryDockGroup DryDockGroupNamed(BoatshipsDryDockShop shop, string name)
+        {
+            foreach (DryDockGroup group in shop.Groups) if (group.Name == name) return group;
+            return null;
+        }
+
+        /// <summary>Saves what the dry dock shows, screen included, as BoatshipsDryDock_[name].png in the folder named by
+        /// the BOATSHIPS_SCREENSHOTS environment variable (Library when unset).</summary>
+        private static void RenderDryDock(BoatshipsDryDock dock, string name)
+        {
+            string folder = Environment.GetEnvironmentVariable("BOATSHIPS_SCREENSHOTS");
+            if (string.IsNullOrEmpty(folder)) folder = "Library";
+            Directory.CreateDirectory(folder);
+            BoatshipsDryDockUI screen = dock.GetComponent<BoatshipsDryDockUI>();
+            Check(screen != null && screen.Visible, "The dry dock's screen was not shown (" + name + ").");
+            dock.DrawShip(); // the copy is drawn per frame; this render happens between frames
+            Render(dock.ShowCamera, screen != null ? screen.ScreenCanvas : null,
+                Path.Combine(folder, "BoatshipsDryDock_" + name.Replace(' ', '_') + ".png"));
+        }
+
         private static async void Run()
         {
             Application.logMessageReceived += ObserveLog;
@@ -201,6 +359,7 @@ namespace Boatships.Editor
                 Check(crew.ActiveCrewCount > 0 && crew.SelectedCrewKey != null, "Recruited crew did not appear.");
                 for (int i = 0; i < 5 && crew.GetCrewDuty(crew.SelectedCrewKey) != CrewDuty.Fighter; i++) crew.CycleSelectedDuty();
                 Check(crew.GetCrewDuty(crew.SelectedCrewKey) == CrewDuty.Fighter, "Fighter duty could not be assigned.");
+                await CheckDryDock(docking, economy, saves);
                 docking.Undock();
                 BoatshipsTravelController travel = Object.FindAnyObjectByType<BoatshipsTravelController>();
                 Check(travel != null && travel.Character.HasCharacter, "The created character was not applied.");
@@ -274,7 +433,7 @@ namespace Boatships.Editor
                 Check(saves.SaveCheckpoint(), "Could not save the recovered flagship and survivors together.");
                 CheckLocationChanges(travel);
                 Check(string.IsNullOrEmpty(runtimeError), "Runtime error: " + runtimeError);
-                File.WriteAllText("Library/boatships-play-validation-passed.txt", "Upgrade, construction, recruiting, cargo trading, Fighter duty, contracts, encounters, boarding, capture, cargo deduplication, unified checkpoints, flagship recovery, survivor persistence and location changes passed.");
+                File.WriteAllText("Library/boatships-play-validation-passed.txt", "Upgrade, construction, recruiting, cargo trading, Fighter duty, contracts, encounters, boarding, capture, cargo deduplication, unified checkpoints, flagship recovery, survivor persistence, the dry dock and location changes passed.");
                 Debug.Log("BOATSHIPS_PLAY_VALIDATION_PASSED");
                 SessionState.SetBool(RunningKey, false);
                 EditorApplication.Exit(0);
@@ -296,11 +455,13 @@ namespace Boatships.Editor
                 runtimeError = condition + "\n" + stack;
         }
 
-        private static void RenderScreenshot()
+        private static void RenderScreenshot() =>
+            Render(Camera.main, Object.FindAnyObjectByType<Canvas>(), "Library/BoatshipsCampaign.png");
+
+        /// <summary>Renders a camera with an overlay canvas drawn over it into a 1280×720 PNG.</summary>
+        private static void Render(Camera camera, Canvas canvas, string path)
         {
-            Camera camera = Camera.main;
-            if (camera == null) return;
-            Canvas canvas = Object.FindAnyObjectByType<Canvas>();
+            if (camera == null || canvas == null) return;
             RenderTexture target = new RenderTexture(1280, 720, 24);
             RenderTexture previousTarget = camera.targetTexture;
             RenderTexture previousActive = RenderTexture.active;
@@ -322,7 +483,7 @@ namespace Boatships.Editor
                 screenshot = new Texture2D(1280, 720, TextureFormat.RGB24, false);
                 screenshot.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0);
                 screenshot.Apply();
-                File.WriteAllBytes("Library/BoatshipsCampaign.png", screenshot.EncodeToPNG());
+                File.WriteAllBytes(path, screenshot.EncodeToPNG());
             }
             finally
             {

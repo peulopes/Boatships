@@ -80,7 +80,8 @@ namespace Boatships
             shipBattle.Configure(firstPerson, director, economy, character, Object.FindAnyObjectByType<BoatshipsCrewManager>(), ocean, travel);
             travel.BindShipBattle(shipBattle);
             // The continent's shipwrights build their region's vessel class for the flagship.
-            host.AddComponent<BoatshipsShipCommissions>().Configure(travel, economy, flagship.transform);
+            BoatshipsShipCommissions commissions = host.AddComponent<BoatshipsShipCommissions>();
+            commissions.Configure(travel, economy, flagship.transform);
             // Coastal exploring in first person: sail in at the wheel, row ashore and walk the island.
             // Ashore: driftwood, forage, flotsam, castaways, shrines, pirate caches and charted treasure.
             BoatshipsShoreFinds shoreFinds = host.AddComponent<BoatshipsShoreFinds>();
@@ -93,6 +94,19 @@ namespace Boatships
             // a boarding from the sky view crosses over in first person.
             if (boarding != null)
                 host.AddComponent<BoatshipsBoardingFirstPerson>().Configure(boarding, firstPerson, travel, flagship.transform);
+
+            // Wherever the ship is refitted (the harbour, the campaign HUD, the shipwright), she is shown in a dry dock
+            // with shipwrights at work round her, under a garage screen of parts, prices and stats.
+            ShipCustomization shipyard = flagship.GetComponent<ShipCustomization>();
+            VoxelHull hull = flagship.GetComponentInChildren<VoxelHull>();
+            if (shipyard != null && hull != null)
+                host.AddComponent<BoatshipsDryDock>().Configure(new DryDockServices
+                {
+                    Economy = economy, Docking = docking, Shipyard = shipyard, Hull = hull,
+                    Flooding = flagship.GetComponent<ShipFlooding>(), Movement = flagship.GetComponent<ShipArcadeController>(),
+                    Weapons = flagship.GetComponent<WeaponGroupCombat>(), Journal = Object.FindAnyObjectByType<BoatshipsCampaignJournal>(),
+                    Inventory = inventory, Character = character, Travel = travel, Commissions = commissions
+                }, hud, view, presentation != null ? presentation.Canvas : null);
 
             // PC sailing HUD: ship status card and the crew drawer (P).
             BoatshipsSailingHud sailing = host.AddComponent<BoatshipsSailingHud>();

@@ -90,6 +90,10 @@ namespace Boatships
         public CampaignProgress Campaign => state.campaign;
         public bool CanCheckpoint => hasActiveSeed && !saveLocked;
         public float TradingDiscount { get; set; }
+        /// <summary>The harbour store's goods, as <see cref="Buy"/> and <see cref="BuyPrice"/> number them.</summary>
+        public const int WoodSlot = 0, IronSlot = 1, RationsSlot = 2, CannonSlot = 3;
+        /// <summary>How much one purchase of wood or iron brings (cannons come one at a time).</summary>
+        public const int WoodBundle = 5, IronBundle = 3;
         public int BuyPrice(int slot)
         {
             int[] prices = { 40, 65, 25, 140 };
@@ -142,10 +146,10 @@ namespace Boatships
             string purchased;
             switch (slot)
             {
-                case 0: cost = 40; purchased = "5 wood"; break;
-                case 1: cost = 65; purchased = "3 iron"; break;
-                case 2: cost = 25; purchased = "5 rations"; break;
-                case 3: cost = 140; purchased = "1 spare cannon"; break;
+                case WoodSlot: cost = 40; purchased = WoodBundle + " wood"; break;
+                case IronSlot: cost = 65; purchased = IronBundle + " iron"; break;
+                case RationsSlot: cost = 25; purchased = "5 rations"; break;
+                case CannonSlot: cost = 140; purchased = "1 spare cannon"; break;
                 default: return false;
             }
             cost = BuyPrice(slot);
@@ -157,10 +161,10 @@ namespace Boatships
             state.gold -= cost;
             switch (slot)
             {
-                case 0: state.wood += 5; break;
-                case 1: state.iron += 3; break;
-                case 2: state.rations += 5; break;
-                case 3: state.spareCannons++; break;
+                case WoodSlot: state.wood += WoodBundle; break;
+                case IronSlot: state.iron += IronBundle; break;
+                case RationsSlot: state.rations += 5; break;
+                case CannonSlot: state.spareCannons++; break;
             }
             LastMessage = "Purchased " + purchased + " for " + cost + " gold.";
             Save();
@@ -283,7 +287,8 @@ namespace Boatships
         public string StockSummary => "Stock: " + state.wood + " wood / " + state.iron +
             " iron / " + state.spareCannons + " cannons";
 
-        private static void EquipmentCost(ShipEquipmentKind kind, out int wood, out int iron, out int cannons)
+        /// <summary>What one piece of equipment of a kind takes from the stores.</summary>
+        public static void EquipmentCost(ShipEquipmentKind kind, out int wood, out int iron, out int cannons)
         {
             wood = 0; iron = 0; cannons = 0;
             switch (kind)

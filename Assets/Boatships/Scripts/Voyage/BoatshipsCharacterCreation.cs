@@ -18,16 +18,9 @@ namespace Boatships
             "Cheaper stores, fares and ships. Pays well as a purser.",
             "Pirates hesitate to attack you, and every job pays a little more."
         };
-        private static readonly Color[] SailColors =
-        {
-            new Color(0.95f, 0.9f, 0.72f), new Color(0.97f, 0.97f, 0.97f), new Color(0.7f, 0.12f, 0.12f),
-            new Color(0.15f, 0.22f, 0.45f), new Color(0.14f, 0.14f, 0.15f), new Color(0.2f, 0.45f, 0.3f)
-        };
-        private static readonly Color[] FlagColors =
-        {
-            new Color(0.95f, 0.75f, 0.2f), new Color(0.85f, 0.15f, 0.15f), new Color(0.2f, 0.42f, 0.95f),
-            new Color(0.1f, 0.1f, 0.1f), new Color(0.97f, 0.97f, 0.97f), new Color(0.55f, 0.25f, 0.65f)
-        };
+        // The dry dock's paint shop offers the same sailcloths and dyes later on.
+        private static readonly Color[] SailColors = BoatshipsLivery.Colors(BoatshipsLivery.Sailcloths);
+        private static readonly Color[] FlagColors = BoatshipsLivery.Colors(BoatshipsLivery.FlagDyes);
         private static readonly string[] RandomNames =
         {
             "Anne Halyard", "Edmund Reef", "Isla Storm", "Corin Vale", "Mara Blackwood", "Silas Drake",

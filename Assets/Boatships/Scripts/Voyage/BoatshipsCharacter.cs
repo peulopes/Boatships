@@ -14,7 +14,9 @@ namespace Boatships
     public sealed class CharacterProfile
     {
         public const int SkillCount = 5;
-        public int version = 1;
+        /// <summary>2 added the hull paint. Version 1 profiles still load (with bare timber hulls).</summary>
+        public const int CurrentVersion = 2;
+        public int version = CurrentVersion;
         public string name = "";
         public CharacterBackground background;
         public HomeRegion home;
@@ -22,6 +24,8 @@ namespace Boatships
         public int[] skillXp = new int[SkillCount];
         public Color sailColor = new Color(0.95f, 0.9f, 0.72f);
         public Color flagColor = new Color(0.95f, 0.75f, 0.2f);
+        public bool hullPainted;
+        public Color hullColor = new Color(0.13f, 0.12f, 0.11f);
         public bool ownsShip;
         public bool homePortAssigned;
         public Vector2Int homePort;
@@ -169,6 +173,7 @@ namespace Boatships
         private int loadedSeed = int.MinValue;
         private bool loadFailed;
         private GameObject flag;
+        private VoxelHull paintedHull;
         private readonly List<Material> tintMaterials = new List<Material>();
 
         public static BoatshipsCharacter Active { get; private set; }
@@ -229,7 +234,9 @@ namespace Boatships
             try
             {
                 CharacterProfile loaded = JsonUtility.FromJson<CharacterProfile>(BoatshipsSaveStore.Read(path));
-                if (loaded == null || loaded.version != 1) throw new InvalidDataException("Unsupported character version.");
+                if (loaded == null || loaded.version < 1 || loaded.version > CharacterProfile.CurrentVersion)
+                    throw new InvalidDataException("Unsupported character version.");
+                loaded.version = CharacterProfile.CurrentVersion; // saved in the current format from now on
                 Normalize(loaded);
                 profile = loaded;
                 ApplyShipColors();
@@ -317,10 +324,39 @@ namespace Boatships
             return result;
         }
 
-        /// <summary>Tints the flagship sails and raises a flag in the character's colors.</summary>
+        /// <summary>The flagship's colours as the captain chose them.</summary>
+        public ShipLivery Livery => profile == null ? default :
+            new ShipLivery(profile.sailColor, profile.flagColor, profile.hullPainted, profile.hullColor);
+
+        /// <summary>Repaints the flagship for good (the dry dock's paint shop) and saves the colours with the captain.</summary>
+        public void SetLivery(ShipLivery livery)
+        {
+            if (profile == null) return;
+            profile.sailColor = livery.Sail;
+            profile.flagColor = livery.Flag;
+            profile.hullPainted = livery.HullPainted;
+            profile.hullColor = livery.Hull;
+            Save();
+            ApplyLivery(livery);
+        }
+
+        /// <summary>Shows other colours on the flagship without keeping them; <see cref="ApplyShipColors"/> puts hers back.</summary>
+        public void PreviewLivery(ShipLivery livery)
+        {
+            if (profile != null) ApplyLivery(livery);
+        }
+
+        /// <summary>Paints the hull, tints the flagship sails and raises a flag in the character's colors.</summary>
         public void ApplyShipColors()
         {
-            if (profile == null || ship == null) return;
+            if (profile != null) ApplyLivery(Livery);
+        }
+
+        private void ApplyLivery(ShipLivery livery)
+        {
+            if (ship == null) return;
+            if (paintedHull == null) paintedHull = ship.GetComponentInChildren<VoxelHull>(true);
+            if (paintedHull != null) paintedHull.Repaint(livery.HullPainted ? ShipPalette.Solid(livery.Hull) : null);
             Transform sail = null;
             foreach (Renderer renderer in ship.GetComponentsInChildren<Renderer>(true))
             {
@@ -333,7 +369,7 @@ namespace Boatships
                     renderer.sharedMaterial = tinted;
                     shared = tinted;
                 }
-                shared.color = profile.sailColor;
+                shared.color = livery.Sail;
                 if (sail == null && renderer.name == "Sail") sail = renderer.transform;
             }
             if (sail == null) return;
@@ -361,7 +397,7 @@ namespace Boatships
             }
             foreach (Renderer part in flag.GetComponentsInChildren<Renderer>())
             {
-                part.sharedMaterial.color = profile.flagColor;
+                part.sharedMaterial.color = livery.Flag;
                 break;
             }
         }

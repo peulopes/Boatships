@@ -23,6 +23,7 @@ namespace Boatships
         private int initialBlocks;
         private int activeBlocks;
         private HullDressing dressing;
+        private Material unpainted;
 
         // Submeshes: 0 = lower plank of each strake, 1 = upper (lighter) plank, 2/3 = alternating deck planks,
         // 4 = charred wood showing through shot holes.
@@ -349,6 +350,18 @@ namespace Boatships
                 dressing.Refresh();
             }
             HullChanged?.Invoke();
+        }
+
+        /// <summary>Paints the hull's planking (the deck keeps its scrubbed planks). Null strips it back to the bare timber
+        /// she was built with. Pass shared materials only: the hull never owns or destroys them.</summary>
+        public void Repaint(Material paint)
+        {
+            MeshRenderer meshRenderer = GetComponent<MeshRenderer>();
+            if (unpainted == null) unpainted = meshRenderer.sharedMaterial;
+            Material wanted = paint != null ? paint : unpainted;
+            if (wanted == null || meshRenderer.sharedMaterial == wanted) return;
+            meshRenderer.sharedMaterial = wanted;
+            ApplyMaterials();
         }
 
         /// <summary>Planked hull, two-tone deck. Outside Play mode every slot keeps the assigned material
