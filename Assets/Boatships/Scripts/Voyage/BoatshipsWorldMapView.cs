@@ -24,6 +24,8 @@ namespace Boatships
     {
         private const float MapUnits = 1024f;
         private const int TextureSize = 512;
+        /// <summary>Height of the campaign bar along the bottom of the map.</summary>
+        private const float BarHeight = 112f;
 
         private BoatshipsTravelController travel;
         private float nextLocalHud;
@@ -55,9 +57,14 @@ namespace Boatships
         private Text selectionBody;
         private Button selectionAction;
         private GameObject menuRoot;
+        private RectTransform menuCard;
         private Text menuTitle;
+        private GameObject menuSheet;
         private Text menuBody;
         private RectTransform menuOptions;
+        private readonly List<Button> menuButtons = new List<Button>();
+        private int menuClosedFrame = -1;
+        private const int NumberedOptions = 9;
         private Button leaveButton;
         private Button abandonButton;
         private Text localText;
@@ -86,12 +93,15 @@ namespace Boatships
         }
 
         public bool MenuOpen => menuRoot != null && menuRoot.activeSelf;
+        /// <summary>The open story menu's title ("" when none is open).</summary>
+        public string MenuTitle => MenuOpen ? menuTitle.text : "";
 
         public void Configure(BoatshipsTravelController controller, ArchipelagoWorld map, BoatshipsCampaignHUD campaignHud)
         {
             travel = controller; world = map; hud = campaignHud;
             travel.BindView(this);
             Build();
+            BoatshipsUIModals.Register(this, BoatshipsUILayer.StoryMenu, () => MenuOpen);
         }
 
         // ───────────────────────────── Construction ─────────────────────────────
@@ -100,7 +110,7 @@ namespace Boatships
         {
             mapCanvas = BoatshipsUI.CreateCanvas("Boatships World Map", 20, transform);
             RectTransform safe = BoatshipsUI.SafeArea(mapCanvas);
-            Image backdrop = BoatshipsUI.Image("Ocean Backdrop", safe, new Color(0.03f, 0.1f, 0.15f));
+            Image backdrop = BoatshipsUI.Image("Ocean Backdrop", safe, BoatshipsUI.Background);
             backdrop.raycastTarget = false;
             BoatshipsUI.Stretch(backdrop.rectTransform);
 
@@ -137,7 +147,7 @@ namespace Boatships
 
             // Context action sits just above the campaign bar, centred, like Bannerlord's settlement prompt.
             enterButton = BoatshipsUI.Button("Enter", safe, () => travel.OpenCurrentIslandMenu(), 64f, 24);
-            BoatshipsUI.Place((RectTransform)enterButton.transform, new Vector2(0.5f, 0f), new Vector2(0f, 112f), new Vector2(460f, 60f));
+            BoatshipsUI.Place((RectTransform)enterButton.transform, new Vector2(0.5f, 0f), new Vector2(0f, BarHeight + 20f), new Vector2(460f, 60f));
             BoatshipsUI.StyleButton(enterButton, BoatshipsUI.Accent);
             enterButton.GetComponentInChildren<Text>().color = BoatshipsUI.Ink;
 
@@ -155,20 +165,19 @@ namespace Boatships
             BoatshipsUI.Frame(barImage.gameObject, 2f);
             RectTransform bar = barImage.rectTransform;
             bar.anchorMin = Vector2.zero; bar.anchorMax = new Vector2(1f, 0f); bar.pivot = new Vector2(0.5f, 0f);
-            bar.offsetMin = Vector2.zero; bar.offsetMax = new Vector2(0f, 92f);
+            bar.offsetMin = Vector2.zero; bar.offsetMax = new Vector2(0f, BarHeight);
 
             statusText = BoatshipsUI.Label("", bar, 21);
-            BoatshipsUI.Anchor(statusText.rectTransform, 0.012f, 0.08f, 0.36f, 0.92f);
+            BoatshipsUI.Anchor(statusText.rectTransform, 0.012f, 0.08f, 0.33f, 0.92f);
 
             RectTransform time = BoatshipsUI.Image("Time Controls", bar, BoatshipsUI.PanelLight).rectTransform;
             BoatshipsUI.Frame(time.gameObject, 1f);
             time.anchorMin = time.anchorMax = new Vector2(0.5f, 0.5f);
-            time.sizeDelta = new Vector2(500f, 76f);
-            clockText = BoatshipsUI.Label("", time, 20, TextAnchor.MiddleCenter);
-            clockText.color = BoatshipsUI.Title;
-            BoatshipsUI.Anchor(clockText.rectTransform, 0f, 0.56f, 1f, 1f);
+            time.sizeDelta = new Vector2(540f, BarHeight - 14f);
+            clockText = BoatshipsUI.Heading("", time, 20);
+            BoatshipsUI.Anchor(clockText.rectTransform, 0f, 0.6f, 1f, 1f);
             RectTransform timeRow = BoatshipsUI.Rect("Speeds", time, typeof(HorizontalLayoutGroup));
-            BoatshipsUI.Anchor(timeRow, 0.03f, 0.08f, 0.97f, 0.56f);
+            BoatshipsUI.Anchor(timeRow, 0.02f, 0.07f, 0.98f, 0.6f);
             HorizontalLayoutGroup timeLayout = timeRow.GetComponent<HorizontalLayoutGroup>();
             timeLayout.spacing = 6f; timeLayout.childControlWidth = timeLayout.childControlHeight = true;
             timeLayout.childForceExpandWidth = timeLayout.childForceExpandHeight = true;
@@ -181,7 +190,7 @@ namespace Boatships
             }
 
             RectTransform screens = BoatshipsUI.Rect("Screens", bar, typeof(HorizontalLayoutGroup));
-            BoatshipsUI.Anchor(screens, 0.64f, 0.16f, 0.992f, 0.84f);
+            BoatshipsUI.Anchor(screens, 0.65f, 0.16f, 0.992f, 0.84f);
             HorizontalLayoutGroup screenLayout = screens.GetComponent<HorizontalLayoutGroup>();
             screenLayout.spacing = 6f; screenLayout.childControlWidth = screenLayout.childControlHeight = true;
             screenLayout.childForceExpandWidth = screenLayout.childForceExpandHeight = true;
@@ -215,11 +224,11 @@ namespace Boatships
         {
             RectTransform panel = BoatshipsUI.Image("Selection", safe, BoatshipsUI.Panel).rectTransform;
             panel.anchorMin = panel.anchorMax = Vector2.zero; panel.pivot = Vector2.zero;
-            panel.sizeDelta = new Vector2(600f, 240f); panel.anchoredPosition = new Vector2(16f, 108f);
+            panel.sizeDelta = new Vector2(600f, 250f); panel.anchoredPosition = new Vector2(16f, BarHeight + 16f);
             BoatshipsUI.Frame(panel.gameObject, 2f);
             BoatshipsUI.Column(panel, 6f, 14);
-            selectionTitle = BoatshipsUI.FixedLabel("", panel, 28, 40f);
-            selectionTitle.color = BoatshipsUI.Title;
+            selectionTitle = BoatshipsUI.Heading("", panel, 28, TextAnchor.MiddleLeft);
+            selectionTitle.gameObject.AddComponent<LayoutElement>().preferredHeight = 40f;
             selectionBody = BoatshipsUI.FixedLabel("", panel, 20, 104f, TextAnchor.UpperLeft);
             HorizontalLayoutGroup row = BoatshipsUI.Row(panel, 64f, 10f);
             selectionAction = BoatshipsUI.Button("Set sail", row.transform, SelectionAction, 64f, 22);
@@ -230,20 +239,29 @@ namespace Boatships
             selection.SetActive(false);
         }
 
+        /// <summary>Story menu card: a gold title over a brass rule, the story on a parchment sheet, then the choices
+        /// as numbered planks (keys 1–9).</summary>
         private void BuildMenu(RectTransform safe)
         {
-            Image dim = BoatshipsUI.Image("Map Menu", safe, new Color(0f, 0.02f, 0.04f, 0.72f));
+            Image dim = BoatshipsUI.Image("Map Menu", safe, BoatshipsUI.Dim);
             BoatshipsUI.Stretch(dim.rectTransform);
             menuRoot = dim.gameObject;
             RectTransform card = BoatshipsUI.Image("Card", dim.transform, BoatshipsUI.Panel).rectTransform;
             card.anchorMin = card.anchorMax = new Vector2(0.5f, 0.5f); card.pivot = new Vector2(0.5f, 0.5f);
             card.sizeDelta = new Vector2(1060f, 600f);
             BoatshipsUI.Frame(card.gameObject, 2f);
-            BoatshipsUI.Column(card, 12f, 26);
+            BoatshipsUI.Column(card, 10f, 28);
             card.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            menuTitle = BoatshipsUI.FixedLabel("", card, 36, 54f, TextAnchor.MiddleCenter);
-            menuTitle.color = BoatshipsUI.Title;
-            menuBody = BoatshipsUI.Label("", card, 23, TextAnchor.UpperLeft);
+            menuCard = card;
+            menuTitle = BoatshipsUI.Heading("", card, 36);
+            menuTitle.gameObject.AddComponent<LayoutElement>().preferredHeight = 50f;
+            BoatshipsUI.Divider(card, 420f);
+            Image sheet = BoatshipsUI.ParchmentPanel("Story", card);
+            VerticalLayoutGroup sheetLayout = BoatshipsUI.Column(sheet.rectTransform, 0f, 22);
+            sheetLayout.padding = new RectOffset(26, 26, 18, 18);
+            menuSheet = sheet.gameObject;
+            menuBody = BoatshipsUI.Label("", sheet.transform, 22, TextAnchor.UpperLeft);
+            menuBody.color = BoatshipsUI.Ink;
             menuBody.verticalOverflow = VerticalWrapMode.Overflow;
             menuOptions = BoatshipsUI.Rect("Options", card);
             BoatshipsUI.Column(menuOptions, 8f, 0);
@@ -288,26 +306,57 @@ namespace Boatships
         /// <summary>Redraws the island markers (after a port changes hands).</summary>
         public void RefreshIslandMarkers() => markerDiscoveries = -1;
 
+        /// <summary>Shows a story menu. Each option closes it and then runs its action (which may open the next
+        /// menu); an option without an action just closes it. Options 1–9 can be picked with the number keys.</summary>
         public void ShowMenu(string title, string body, List<MapMenuOption> options)
         {
             ClearSelection();
             menuTitle.text = title;
             menuBody.text = body;
-            for (int i = menuOptions.childCount - 1; i >= 0; i--) Destroy(menuOptions.GetChild(i).gameObject);
-            foreach (MapMenuOption option in options)
+            menuSheet.SetActive(!string.IsNullOrEmpty(body));
+            for (int i = menuOptions.childCount - 1; i >= 0; i--)
             {
-                MapMenuOption chosen = option;
-                // Long lists (markets, inventories) use compact rows so the card still fits the screen.
-                bool compact = options.Count > 7;
-                Button button = BoatshipsUI.Button(option.Label, menuOptions, () =>
+                GameObject old = menuOptions.GetChild(i).gameObject;
+                old.SetActive(false); // gone from the layout at once; destroyed at the end of the frame
+                Destroy(old);
+            }
+            menuButtons.Clear();
+            // Long lists (markets, inventories) use compact rows so the card still fits the screen.
+            bool compact = options.Count > 7;
+            for (int i = 0; i < options.Count; i++)
+            {
+                MapMenuOption chosen = options[i];
+                string label = i < NumberedOptions ? "[" + (i + 1) + "]   " + chosen.Label : chosen.Label;
+                Button button = BoatshipsUI.Button(label, menuOptions, () =>
                 {
                     menuRoot.SetActive(false);
+                    menuClosedFrame = Time.frameCount;
                     chosen.Action?.Invoke();
-                }, compact ? 42f : 62f, compact ? 19 : 22);
-                button.interactable = option.Enabled;
+                }, compact ? 44f : 60f, compact ? 19 : 22);
+                Text caption = button.GetComponentInChildren<Text>();
+                caption.alignment = TextAnchor.MiddleLeft;
+                caption.rectTransform.offsetMin = new Vector2(22f, 2f);
+                button.interactable = chosen.Enabled;
+                menuButtons.Add(button);
             }
+            bool continuing = menuRoot.activeSelf || menuClosedFrame == Time.frameCount;
             menuRoot.SetActive(true);
             menuRoot.transform.SetAsLastSibling();
+            // A fresh menu pops in; a choice that leads straight to the next menu (or refreshes this one, as a
+            // purchase does) only settles, so repeated clicks do not make the card jump.
+            if (continuing) BoatshipsUITween.FadeIn(menuCard, 0.12f); else BoatshipsUITween.Pop(menuCard);
+        }
+
+        /// <summary>Number keys pick the matching option, as a click would.</summary>
+        private void ChooseByNumber(Keyboard keyboard)
+        {
+            int count = Mathf.Min(menuButtons.Count, NumberedOptions);
+            for (int i = 0; i < count; i++)
+            {
+                if (!keyboard[Key.Digit1 + i].wasPressedThisFrame && !keyboard[Key.Numpad1 + i].wasPressedThisFrame) continue;
+                if (menuButtons[i] != null && menuButtons[i].IsInteractable()) menuButtons[i].onClick.Invoke();
+                return;
+            }
         }
 
         // ───────────────────────────── Frame update ─────────────────────────────
@@ -338,7 +387,13 @@ namespace Boatships
         private void HandleHotkeys(bool onMap, bool blocked)
         {
             Keyboard keyboard = Keyboard.current;
-            if (keyboard == null || blocked || MenuOpen || !travel.Live || BoatshipsDebugMenu.IsOpen || BoatshipsUI.Typing) return;
+            if (keyboard == null || blocked || !travel.Live || BoatshipsDebugMenu.IsOpen) return;
+            if (MenuOpen)
+            {
+                if (BoatshipsUIModals.KeysFor(BoatshipsUILayer.StoryMenu)) ChooseByNumber(keyboard);
+                return;
+            }
+            if (!BoatshipsUIModals.GameplayKeys) return;
             if (keyboard.cKey.wasPressedThisFrame) { travel.CharacterSheet(null); return; }
             if (keyboard.kKey.wasPressedThisFrame && BoatshipsRealm.Instance != null) { BoatshipsRealm.Instance.ClanMenu(null); return; }
             if (onMap)
@@ -581,9 +636,8 @@ namespace Boatships
                         // Conquered ports fly the player's colours on the map.
                         Color? owner = PortColorOverride != null ? PortColorOverride(site.Cell) : null;
                         if (owner.HasValue) color = owner.Value;
-                        Image icon = MarkerImage("Icon", root, null, color);
-                        icon.rectTransform.sizeDelta = new Vector2(16f, 16f);
-                        icon.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);
+                        Image icon = MarkerImage("Icon", root, BoatshipsUI.Diamond, color);
+                        icon.rectTransform.sizeDelta = new Vector2(22f, 22f);
                         icon.gameObject.AddComponent<Outline>().effectColor = new Color(0f, 0f, 0f, 0.7f);
                     }
                     Text label = BoatshipsUI.Label(BoatshipsNames.Island(site), root,
@@ -737,7 +791,11 @@ namespace Boatships
             ClearSelection();
         }
 
-        private void OnDestroy() { if (terrainTexture != null) Destroy(terrainTexture); }
+        private void OnDestroy()
+        {
+            BoatshipsUIModals.Unregister(this);
+            if (terrainTexture != null) Destroy(terrainTexture);
+        }
     }
 
     /// <summary>Receives drag, scroll and tap events for the world map.</summary>

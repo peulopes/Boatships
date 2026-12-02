@@ -20,7 +20,7 @@ namespace Boatships
         {
             Keyboard keyboard = Keyboard.current;
             if (keyboard == null || !keyboard.oKey.wasPressedThisFrame) return;
-            if (BoatshipsUI.Typing || BoatshipsDebugMenu.IsOpen || view.MenuOpen || OverlayOpen) return;
+            if (!BoatshipsUIModals.GameplayKeys || BoatshipsDebugMenu.IsOpen) return;
             if (economy.CompanySize == 0) { Notify("You have no company ships to signal. Give a captured ship a captain first."); return; }
             CycleCompanyOrders();
         }

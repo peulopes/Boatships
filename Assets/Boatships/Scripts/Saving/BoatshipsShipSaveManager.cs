@@ -75,7 +75,7 @@ namespace Boatships
                 LoadShip();
                 nextSaveAt = Time.unscaledTime + autosaveSeconds;
             }
-            Keyboard kb = Keyboard.current;
+            Keyboard kb = BoatshipsUIModals.GameplayKeys ? Keyboard.current : null;
             if (kb != null)
             {
                 if (kb.f4Key.wasPressedThisFrame) SaveShip();

@@ -22,6 +22,7 @@ namespace Boatships
         [SerializeField] private GameObject equipmentButtons;
         private CanvasGroup panel; // This component lives on the panel, so it is faded rather than deactivated.
         private bool portManaged;
+        private PortDocking docking;
 
         public void Configure(ShipCustomization customization, Button toggle, Button cannon, Button storage,
             Button armor, Button cabin, Button mast, Button rudder, Button rotate, Button remove,
@@ -59,7 +60,8 @@ namespace Boatships
         private void Start()
         {
             if (shipyard == null) return;
-            portManaged = FindAnyObjectByType<PortDocking>() != null;
+            docking = FindAnyObjectByType<PortDocking>();
+            portManaged = docking != null;
             Transform root = toggleButton != null ? toggleButton.transform.parent :
                 equipmentButtons != null ? equipmentButtons.transform.parent : null;
             if (root is RectTransform rect && root.GetComponent<Canvas>() == null)
@@ -89,7 +91,9 @@ namespace Boatships
             if (shipyard == null) return;
             if (panel != null && portManaged)
             {
-                bool show = shipyard.InShipyard;
+                // Docking keeps the ship in build mode, but the tools belong to the shipyard view only: elsewhere
+                // (harbour services, the campaign panel) they would sit, clickable, beside another screen.
+                bool show = shipyard.InShipyard && docking.ViewingShipyard;
                 panel.alpha = show ? 1f : 0f;
                 panel.interactable = panel.blocksRaycasts = show;
             }

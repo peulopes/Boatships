@@ -9,8 +9,8 @@ namespace Boatships
     /// its 3D view switched off, and each local mode is the flagship placed somewhere in it. Each mode has its own
     /// update (<see cref="UpdateMode"/>), and every change goes through <see cref="SwitchMode"/>.
     /// <code>
-    /// Map ──EnterPort──▶ Port ──undock──▶ Map           Map ──EnterTown──▶ Town ──leave──▶ Map
-    /// Map ──EnterBattle / BeginPortBattle──▶ Battle     Town ──docked──▶ Port
+    /// Map ──EnterPort──▶ Port ──undock──▶ Map           Map ──EnterTown──▶ Town ──leave──▶ Map (town menu)
+    /// Map ──EnterBattle / BeginPortBattle──▶ Battle     Town ──docked / GoAboard──▶ Port ──GoAshore──▶ Town
     /// Map ──EnterIsland──▶ Island ──raid──▶ Battle      Battle / Island ──recovered at a port──▶ Port
     /// Map ──StartCrewBattle──▶ CrewBattle ──over──▶ Map  Battle / Island / Port ──ReturnToMap──▶ Map
     /// sinking on the map ──TowToPort──▶ Port
@@ -72,6 +72,7 @@ namespace Boatships
             presentationApplied = true;
             mapPresentation = map;
             if (director != null) director.Suspended = map;
+            if (docking != null) docking.OnWorldMap = map;
             // On the world map the 3D scene is not shown: stop streaming islands (and their towns, forts and
             // townsfolk) and stop deforming the ocean mesh. Ship buoyancy still samples the wave function.
             if (world != null) world.Suspended = map;
@@ -240,6 +241,7 @@ namespace Boatships
         private void EnterPort(ArchipelagoWorld.IslandSite port)
         {
             if (!Captain) return;
+            ClearResume(); // GoAboard sets it again once the ship is docked
             ExitFirstPerson();
             if (!docking.IsDocked) PlaceShip(KeepOnWater(BoatshipsTown.MooringPoint(port)), port.Center); // moor at the town pier
             EnterLocal(TravelMode.Port, port, true);
@@ -247,7 +249,9 @@ namespace Boatships
             if (!docking.IsDocked) { Notify(docking.Status); ReturnToMap(false); }
         }
 
-        private void EnterTown(ArchipelagoWorld.IslandSite site)
+        /// <summary>Walks ashore at the town's pier. <paramref name="announce"/> greets the player (not when they are
+        /// only passing through to the building they came from).</summary>
+        private void EnterTown(ArchipelagoWorld.IslandSite site, bool announce = true)
         {
             if (fps == null || town == null || OnJob) return;
             if (docking.IsDocked) docking.Undock();
@@ -278,7 +282,7 @@ namespace Boatships
             streetDoors.Clear();
             streetDoors.AddRange(doors);
             WalkStreets(spawn, facing);
-            Notify("Welcome to " + BoatshipsNames.Island(site) + ". Walk up to a door to go inside.");
+            if (announce) Notify("Welcome to " + BoatshipsNames.Island(site) + ". Walk up to a door to go inside.");
         }
 
         /// <summary>Lands the player at a town's pier for a first-person fight through its streets.
@@ -460,8 +464,12 @@ namespace Boatships
 
         public void LeaveLocal()
         {
-            if (CanLeaveLocal(out string reason)) ReturnToMap(false);
-            else Notify(reason);
+            if (!CanLeaveLocal(out string reason)) { Notify(reason); return; }
+            bool exploring = Mode == TravelMode.Island && hasLocalIsland;
+            ArchipelagoWorld.IslandSite site = localIsland;
+            ReturnToMap(false);
+            // Leaving a coast goes one step up, to the island's menu, as leaving a town's streets does.
+            if (exploring && Mode == TravelMode.Map) IslandMenu(site, null);
         }
 
         /// <summary>Leaves a first-person town visit or assault for the world map.</summary>
@@ -492,6 +500,7 @@ namespace Boatships
         /// position in the 3D world becomes the party's position on the map.</summary>
         private void ReturnToMap(bool fromPort)
         {
+            ClearResume();
             ExitFirstPerson();
             bool fled = Mode == TravelMode.Battle && !battleWon && battleIds.Count > 0 && director.RemainingHostiles(battleIds) > 0;
             director.DismissUnresolved();

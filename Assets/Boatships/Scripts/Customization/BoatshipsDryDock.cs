@@ -144,6 +144,7 @@ namespace Boatships
             pending = null; previewing = false; choosing = false; part = 0; choice = 0;
             ui.HideConfirm();
             ui.SetVisible(true);
+            ui.SetLeaveLabel(game.Travel != null ? game.Travel.ShipyardShoreLeaveLabel : null);
             ShowTitle();
             ShowCategory(category);
             show.SwoopTo(CurrentShot);
@@ -170,10 +171,15 @@ namespace Boatships
             if (stage != null) stage.gameObject.SetActive(false);
         }
 
-        /// <summary>Back to the harbour: the docking's shipyard view ends, which closes the dock.</summary>
+        /// <summary>Return to the building or harbour from which the dry dock was opened.</summary>
         public void Leave()
         {
             if (!open) return;
+            if (game.Travel != null && game.Travel.ShipyardShoreLeaveLabel != null)
+            {
+                game.Travel.GoAshore();
+                return;
+            }
             PortDocking docking = game.Docking;
             if (docking != null && docking.IsDocked && docking.ViewingShipyard) docking.ReturnToPort();
             CloseDock();

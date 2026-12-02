@@ -50,10 +50,12 @@ namespace Boatships
                 flagship.GetComponent<ShipFlooding>(), ocean);
             BoatshipsWorldMapView view = host.AddComponent<BoatshipsWorldMapView>();
             view.Configure(travel, director.World, hud);
+            // The harbour services screen offers the way back ashore, to the building the player came aboard from.
+            travel.BindPortServices(Object.FindAnyObjectByType<PortDemoUI>());
             // Hides islands streaming in around the destination when leaving the map for a local place.
             host.AddComponent<BoatshipsTransitionCurtain>().Configure(travel, director.World);
             BoatshipsCharacterCreation creation = host.AddComponent<BoatshipsCharacterCreation>();
-            if (hud != null) hud.BindVoyage(character, creation, view);
+            if (hud != null) hud.BindVoyage(character, creation);
 
             // First-person layer: port towns, battles aboard AI ships, and boarding actions.
             BoatshipsFirstPerson firstPerson = host.AddComponent<BoatshipsFirstPerson>();
@@ -110,7 +112,7 @@ namespace Boatships
 
             // PC sailing HUD: ship status card and the crew drawer (P).
             BoatshipsSailingHud sailing = host.AddComponent<BoatshipsSailingHud>();
-            sailing.Configure(presentation, hud, view, travel, docking, economy, flagship);
+            sailing.Configure(presentation, hud, travel, docking, economy, flagship);
             view.BindSailingHud(sailing);
         }
     }

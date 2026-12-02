@@ -214,7 +214,7 @@ namespace Boatships
                 ApplyAvailability();
             }
 
-            Keyboard kb = Keyboard.current;
+            Keyboard kb = BoatshipsUIModals.GameplayKeys ? Keyboard.current : null;
             if (kb != null)
             {
                 if (BoatshipsDebugMenu.IsOpen && kb.f8Key.wasPressedThisFrame) InjureSelectedForTest();

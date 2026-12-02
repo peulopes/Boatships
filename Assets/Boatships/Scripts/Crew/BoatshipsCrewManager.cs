@@ -210,7 +210,7 @@ namespace Boatships
                 if (flooding != null && flooding.SubmergedUnpatchedBreaches > 0)
                     cachedRepairStation = RepairStation();
             }
-            Keyboard keyboard = Keyboard.current;
+            Keyboard keyboard = BoatshipsUIModals.GameplayKeys ? Keyboard.current : null;
             if (keyboard != null)
             {
                 if (keyboard.f6Key.wasPressedThisFrame) SelectNextCrew();

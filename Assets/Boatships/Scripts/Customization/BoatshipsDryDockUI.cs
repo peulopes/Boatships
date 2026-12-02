@@ -79,7 +79,7 @@ namespace Boatships
         private Text title, subtitle, gold, wood, iron, cannons, hint;
         private int shownGold = -1, shownWood = -1, shownIron = -1, shownCannons = -1;
         private Text crumb, crumbDetail, moreAbove, moreBelow;
-        private Button back;
+        private Button back, leave;
         private RectTransform list, partsPanel;
         private CanvasGroup listGroup;
         private float listSlide = 1f;
@@ -143,7 +143,7 @@ namespace Boatships
             DropShadow(subtitle);
             BoatshipsUI.Place(subtitle.rectTransform, new Vector2(0f, 1f), new Vector2(38f, -74f), new Vector2(900f, 28f));
 
-            Button leave = BoatshipsUI.Button("LEAVE DOCK  [Tab]", safe, () => LeaveClicked?.Invoke(), 52f, 20);
+            leave = BoatshipsUI.Button("LEAVE DOCK  [Tab]", safe, () => LeaveClicked?.Invoke(), 52f, 20);
             BoatshipsUI.Place((RectTransform)leave.transform, new Vector2(1f, 1f), new Vector2(-32f, -26f), new Vector2(250f, 52f));
             Image purse = BoatshipsUI.FramedPanel("Purse", safe, new Vector2(1f, 1f), new Vector2(-298f, -22f), new Vector2(560f, 60f));
             purse.color = Shade;
@@ -380,6 +380,10 @@ namespace Boatships
         // ───────────────────────────── Showing ─────────────────────────────
 
         public void SetVisible(bool visible) { if (canvas != null && canvas.enabled != visible) canvas.enabled = visible; }
+
+        /// <summary>Names the exit for the place the player will return to.</summary>
+        public void SetLeaveLabel(string shoreLabel) =>
+            BoatshipsUI.SetButton(leave, (shoreLabel ?? "Back to port") + "  [Tab]", true);
 
         public void SetTitle(string shipName, string place)
         {

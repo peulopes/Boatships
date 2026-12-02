@@ -104,7 +104,7 @@ namespace Boatships
                 Available = () => !Ashore && landingInReach && deck != null && player.OnDeck(deck.Hull),
                 Use = GoAshore
             });
-            player.SetExit("Set sail (World Map)", travel.LeaveLocal);
+            player.SetExit("Leave the island", travel.LeaveLocal); // one step up: the island's menu
         }
 
         private void GoAshore()
@@ -124,7 +124,7 @@ namespace Boatships
                 Available = () => Ashore,
                 Use = RowBack
             });
-            player.SetExit("Set sail (World Map)", travel.LeaveLocal);
+            player.SetExit("Row back to your ship", RowBack); // one step back: the deck, not the open sea
             if (finds != null) finds.Populate(island, shoreLanding);
             BoatshipsAudio.Play(Sfx.Splash, shoreLanding, 0.5f);
             travel.Notify("You row ashore on " + BoatshipsNames.Island(island) + ". Search the beaches and the hills; the boat waits to take you back.");
