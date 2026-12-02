@@ -69,8 +69,11 @@ namespace Boatships
             float depth = HullShape.Depth(d);
             int top = d.Height - 1, centre = d.Width / 2;
             Vector3 up = Vector3.up;
+            bool ship = d.Form == HullForm.Ship;
+            bool raft = d.Form == HullForm.Raft;
 
-            // Bulwarks with a tan cap rail along each side; an open railing around the quarterdeck.
+            // Bulwarks with a tan cap rail along each side; a ship has an open railing around her quarterdeck, and a raft
+            // only the lashed outer log.
             for (int side = -1; side <= 1; side += 2)
             for (int z = 0; z < d.Length; z++)
             {
@@ -78,7 +81,8 @@ namespace Boatships
                 float zcA = HullShape.Station(d, z), zcB = HullShape.Station(d, z + 1);
                 Vector3 a = HullShape.Surface(d, side, 1f, zcA), b = HullShape.Surface(d, side, 1f, zcB);
                 var part = new LowPolyMesh(Submeshes);
-                if ((zcA + zcB) * 0.5f > HullShape.RailingStation)
+                if (raft) part.Board(a, b, 0.05f, 0.05f, 0.07f, Trim);
+                else if (!ship || (zcA + zcB) * 0.5f > HullShape.RailingStation)
                 {
                     float ha = HullShape.BulwarkHeight(d, zcA), hb = HullShape.BulwarkHeight(d, zcB);
                     part.Board(a, b, ha, hb, 0.035f, Planks);
@@ -88,8 +92,19 @@ namespace Boatships
                 pieces.Add((anchor, part));
             }
 
+            if (raft) return;
+            DesignTimbers(d, depth, top, centre, ship);
+        }
+
+        /// <summary>Keel, stem and stern posts, anchors, stern windows and lantern, and the cargo hatch: whichever the
+        /// hull's form carries.</summary>
+        private void DesignTimbers(HullDefinition d, float depth, int top, int centre, bool ship)
+        {
+            Vector3 up = Vector3.up;
+            bool doubleEnded = d.Form == HullForm.DoubleEnded;
+
             // Transom railing and stern lantern.
-            if (Designed(d, centre, top, 0))
+            if (!doubleEnded && Designed(d, centre, top, 0))
             {
                 var part = new LowPolyMesh(Submeshes);
                 Vector3 port = HullShape.Surface(d, -1f, 1f, -1f), starboard = HullShape.Surface(d, 1f, 1f, -1f);
@@ -115,18 +130,23 @@ namespace Boatships
                 pieces.Add((new Vector3Int(centre, 0, z), part));
             }
 
-            // Stem post up the bow, finished with a curled scroll head.
+            // Stem post up the bow (and, on a double-ended hull, a stern post too); a ship's ends in a curled scroll head.
             int bow = d.Length - 1;
-            for (int y = 0; y < d.Height; y++)
+            if (d.Form == HullForm.Junk) { DesignFittings(d, depth, ship); return; }
+            foreach (int end in doubleEnded ? new[] { 1, -1 } : new[] { 1 })
             {
-                if (!Designed(d, centre, y, bow)) continue;
-                var part = new LowPolyMesh(Submeshes);
-                part.Beam(HullShape.Surface(d, 0f, (float)y / d.Height, 1f) + new Vector3(0f, 0f, 0.02f),
-                    HullShape.Surface(d, 0f, (float)(y + 1) / d.Height, 1f) + new Vector3(0f, 0f, 0.02f),
-                    0.07f, 0.055f, Iron, Vector3.right);
-                pieces.Add((new Vector3Int(centre, y, bow), part));
+                int row = end > 0 ? bow : 0;
+                for (int y = 0; y < d.Height; y++)
+                {
+                    if (!Designed(d, centre, y, row)) continue;
+                    var part = new LowPolyMesh(Submeshes);
+                    part.Beam(HullShape.Surface(d, 0f, (float)y / d.Height, end) + new Vector3(0f, 0f, 0.02f * end),
+                        HullShape.Surface(d, 0f, (float)(y + 1) / d.Height, end) + new Vector3(0f, 0f, 0.02f * end),
+                        0.07f, 0.055f, doubleEnded ? Keel : Iron, Vector3.right);
+                    pieces.Add((new Vector3Int(centre, y, row), part));
+                }
             }
-            if (Designed(d, centre, top, bow))
+            if (ship && Designed(d, centre, top, bow))
             {
                 var part = new LowPolyMesh(Submeshes);
                 Vector3 previous = HullShape.Surface(d, 0f, 1f, 1f) + new Vector3(0f, 0f, 0.02f);
@@ -144,9 +164,15 @@ namespace Boatships
                 }
                 pieces.Add((new Vector3Int(centre, top, bow), part));
             }
+            DesignFittings(d, depth, ship);
+        }
 
+        /// <summary>Anchors on a ship's or junk's bows, a ship's lit stern windows, and the cargo hatch amidships.</summary>
+        private void DesignFittings(HullDefinition d, float depth, bool ship)
+        {
+            Vector3 up = Vector3.up;
             // Anchors hung on each bow.
-            for (int side = -1; side <= 1; side += 2)
+            for (int side = -1; side <= 1 && d.Form != HullForm.DoubleEnded; side += 2)
             {
                 var part = new LowPolyMesh(Submeshes);
                 Vector3 normal = HullShape.SurfaceNormal(d, side, 0.62f, 0.7f);
@@ -156,6 +182,7 @@ namespace Boatships
             }
 
             // Lit cabin windows in the transom and on each quarter.
+            if (ship)
             {
                 Vector3 low = HullShape.Surface(d, 0f, 0.5f, -1f), high = HullShape.Surface(d, 0f, 0.75f, -1f);
                 Vector3 normal = Vector3.Cross(high - low, Vector3.right).normalized;
@@ -169,7 +196,7 @@ namespace Boatships
                     pieces.Add((NearestCell(d, at), part));
                 }
             }
-            for (int side = -1; side <= 1; side += 2)
+            for (int side = -1; side <= 1 && ship; side += 2)
             foreach (float zc in new[] { -0.84f, -0.7f })
             {
                 var part = new LowPolyMesh(Submeshes);

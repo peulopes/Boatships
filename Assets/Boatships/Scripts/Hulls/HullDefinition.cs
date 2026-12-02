@@ -7,6 +7,24 @@ namespace Boatships
     /// <summary>What a hull slot accepts. Values are serialized: append new types, never reorder.</summary>
     public enum HullHardpointType { Mast, Rudder, Propulsion, Cannon, Helm, Upgrade }
 
+    /// <summary>The outline a hull's voxels are laid out and sculpted to: a ship's pointed bow and transom stern, a canoe's
+    /// or longship's two pointed ends, a junk's blunt bow and flat bottom, or a raft's flat, square-ended platform.
+    /// Values are serialized: append new forms, never reorder.</summary>
+    public enum HullForm { Ship, DoubleEnded, Junk, Raft }
+
+    /// <summary>A hull's size in voxel blocks, how strong each block is, and the form it is sculpted to.</summary>
+    public readonly struct HullProportions
+    {
+        public readonly int Width, Height, Length;
+        public readonly float BlockHealth;
+        public readonly HullForm Form;
+
+        public HullProportions(int width, int height, int length, float blockHealth, HullForm form)
+        {
+            Width = width; Height = height; Length = length; BlockHealth = blockHealth; Form = form;
+        }
+    }
+
     /// <summary>A fixed location on a ship style: where its mast, helm, rudder, cannon ports and upgrades go.</summary>
     [Serializable]
     public sealed class HullHardpoint
@@ -47,6 +65,8 @@ namespace Boatships
         [SerializeField, Range(5, 40)] private int lengthBlocks = 19;
         [SerializeField, Min(0.05f)] private float blockSize = 0.25f;
         [SerializeField, Min(1f)] private float blockHealth = 40f;
+        [Tooltip("The outline the voxels are laid out and sculpted to. Hulls made before forms are ships.")]
+        [SerializeField] private HullForm form = HullForm.Ship;
 
         [Header("Fixed Equipment Positions")]
         [SerializeField] private List<HullHardpoint> hardpoints = new List<HullHardpoint>();
@@ -58,6 +78,7 @@ namespace Boatships
         public int Length => lengthBlocks;
         public float BlockSize => blockSize;
         public float BlockHealth => blockHealth;
+        public HullForm Form => form;
         public IReadOnlyList<HullHardpoint> Hardpoints => hardpoints;
 
         public int CountSlots(HullHardpointType type)
@@ -84,21 +105,21 @@ namespace Boatships
             new HullHardpoint("upgrade_afterdeck", HullHardpointType.Upgrade, new Vector3(0f, 0.5f, -0.95f))
         };
 
-        /// <summary>A hull style made at runtime (the regional vessel classes), not saved as an asset. Its id is what
+        /// <summary>A hull style made at runtime (the vessel classes), not saved as an asset. Its id is what
         /// ship saves and encounter records use to find it again.</summary>
-        public static HullDefinition CreateRuntime(string id, string name, int width, int height, int length,
-            float block, float health, List<HullHardpoint> layout)
+        public static HullDefinition CreateRuntime(string id, string name, HullProportions size, float block, List<HullHardpoint> layout)
         {
             HullDefinition definition = CreateInstance<HullDefinition>();
             definition.name = id;
             definition.hideFlags = HideFlags.DontSave;
             definition.hullId = id;
             definition.displayName = name;
-            definition.widthBlocks = Mathf.Max(3, width);
-            definition.heightBlocks = Mathf.Max(2, height);
-            definition.lengthBlocks = Mathf.Max(5, length);
+            definition.widthBlocks = Mathf.Max(3, size.Width);
+            definition.heightBlocks = Mathf.Max(2, size.Height);
+            definition.lengthBlocks = Mathf.Max(5, size.Length);
             definition.blockSize = Mathf.Max(0.05f, block);
-            definition.blockHealth = Mathf.Max(1f, health);
+            definition.blockHealth = Mathf.Max(1f, size.BlockHealth);
+            definition.form = size.Form;
             definition.hardpoints = layout ?? new List<HullHardpoint>();
             return definition;
         }
@@ -110,8 +131,30 @@ namespace Boatships
                 return false;
 
             float longitudinal = Mathf.Abs((z - (Length - 1) * 0.5f) / (Length * 0.5f));
-            float beam = 1f - 0.72f * Mathf.Pow(longitudinal, 3f);
-            float layerWidth = y == 0 ? 0.63f : (y == Height - 1 ? 0.91f : 1f);
+            float beam, layerWidth;
+            bool top = y == Height - 1;
+            switch (form)
+            {
+                // Both ends drawn fine; the bottom is a narrow keel.
+                case HullForm.DoubleEnded:
+                    beam = 1f - 0.82f * Mathf.Pow(longitudinal, 2.2f);
+                    layerWidth = y == 0 ? 0.6f : top ? 0.94f : 1f;
+                    break;
+                // Bluff ends and a broad, flat bottom.
+                case HullForm.Junk:
+                    beam = 1f - 0.4f * Mathf.Pow(longitudinal, 4f);
+                    layerWidth = y == 0 ? 0.86f : 1f;
+                    break;
+                // Logs lashed side by side: square ends with the corners rounded off.
+                case HullForm.Raft:
+                    beam = 1f - 0.18f * Mathf.Pow(longitudinal, 8f);
+                    layerWidth = 1f;
+                    break;
+                default:
+                    beam = 1f - 0.72f * Mathf.Pow(longitudinal, 3f);
+                    layerWidth = y == 0 ? 0.63f : top ? 0.91f : 1f;
+                    break;
+            }
             float lateral = Mathf.Abs(x - (Width - 1) * 0.5f);
             float maxLateral = (Width - 1) * 0.5f * beam * layerWidth + 0.01f;
             return lateral <= maxLateral;
@@ -138,6 +181,7 @@ namespace Boatships
             lengthBlocks = 19;
             blockSize = 0.25f;
             blockHealth = 40f;
+            form = HullForm.Ship;
             hardpoints = StarterSloopLayout();
         }
 #endif

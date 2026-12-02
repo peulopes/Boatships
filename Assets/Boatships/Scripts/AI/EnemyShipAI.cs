@@ -60,9 +60,17 @@ namespace Boatships
         /// <summary>After a crash she regains her way over a few seconds (1 = full speed).</summary>
         private float crashSpeedFactor = 1f;
         /// <summary>How her vessel class sails compared with the classic sloop.</summary>
-        private float classSpeed = 1f, classTurning = 1f;
+        private float classSpeed = 1f, classTurning = 1f, classAcceleration = 1f;
+        /// <summary>How much higher than the sloop her class's deeper (or lower, for a raft) hull rides.</summary>
+        private float classFloat;
+        /// <summary>Speed through the water: she gathers and loses way at her class's rate rather than at once.</summary>
+        private float currentSpeed;
+        /// <summary>Way gathered per second by the classic sloop.</summary>
+        private const float BaseAcceleration = 3f;
 
-        public ContinentRegion VesselRegion { get; private set; }
+        /// <summary>Her vessel class (null for the scene's template ship before a class is applied).</summary>
+        public RegionalShipClass VesselClass { get; private set; }
+        public ContinentRegion VesselRegion => VesselClass != null ? VesselClass.Region : ContinentRegion.None;
 
         public void ConfigureEncounter(EncounterKind kind, int tier, Vector3 origin)
         {
@@ -129,43 +137,87 @@ namespace Boatships
         public EnemyState State => state;
         public Vector3 PlanarVelocity => planarVelocity;
 
-        /// <summary>Rebuilds this ship as a region's vessel class: her hull takes the class's proportions (call before
-        /// restoring saved damage), her rig becomes the region's, and her guns, collision box and sailing follow suit.</summary>
-        public bool ApplyRegionalClass(ContinentRegion region)
+        /// <summary>Rebuilds this ship as a vessel class: her hull takes the class's proportions and form (call before
+        /// restoring saved damage), her rig becomes the class's, her broadside is re-mounted at the class's gun ports, and
+        /// her collision box, float height and sailing follow suit. A hull already of that class is left as it is.</summary>
+        public bool ApplyVesselClass(RegionalShipClass vessel)
         {
-            HullDefinition definition = BoatshipsRegionalHulls.Definition(region);
             VoxelHull hull = self != null ? self.Hull : null;
-            if (definition == null || hull == null || hull.Definition == null || hull.Definition == definition) return false;
-            if (!BoatshipsRegionalHulls.TryGetClass(region, out RegionalShipClass shipClass)) return false;
+            HullDefinition definition = vessel != null ? BoatshipsRegionalHulls.Definition(vessel) : null;
+            if (definition == null || hull == null || hull.Definition == null) return false;
             HullDefinition old = hull.Definition;
-            Vector3 stretch = BoatshipsRegionalHulls.Stretch(old, definition);
-            Transform oldRig = hull.transform.Find("Pirate Rig");
-            if (oldRig != null) { oldRig.name = "Old Rig"; Destroy(oldRig.gameObject); }
-            hull.Configure(definition, hull.GetComponent<MeshRenderer>().sharedMaterial);
-            Transform rig = new GameObject("Pirate Rig").transform;
-            rig.SetParent(hull.transform, false);
-            rig.localPosition = new Vector3(0f, HullShape.DeckY(definition) - 0.1f, HullShape.HalfLength(definition) * 0.19f);
-            BoatshipsRegionalVessels.BuildRig(region, rig, definition, null);
-            // Her broadside moves out to the new beam and along the new length.
-            var guns = new List<Transform>();
-            foreach (Transform part in GetComponentsInChildren<Transform>())
-                if (part != transform && part.Find("Barrel") != null && part.GetComponentInChildren<VoxelHull>() == null &&
-                    !part.IsChildOf(hull.transform)) guns.Add(part);
-            foreach (Transform gun in guns) Stretch(gun, stretch);
-            // A muzzle inside a gun model has already moved with it.
-            foreach (Transform muzzle in Muzzles)
-                if (muzzle != null && !guns.Exists(gun => muzzle.IsChildOf(gun))) Stretch(muzzle, stretch);
-            BoatshipsRegionalHulls.FitCollider(GetComponent<BoxCollider>(), old, definition);
-            classSpeed = shipClass.Speed;
-            classTurning = shipClass.Turning;
-            VesselRegion = region;
+            if (old.HullId != definition.HullId)
+            {
+                Transform oldRig = hull.transform.Find("Pirate Rig");
+                if (oldRig != null) { oldRig.name = "Old Rig"; Destroy(oldRig.gameObject); }
+                hull.Configure(definition, hull.GetComponent<MeshRenderer>().sharedMaterial);
+                Transform rig = new GameObject("Pirate Rig").transform;
+                rig.SetParent(hull.transform, false);
+                rig.localPosition = new Vector3(0f, HullShape.DeckY(definition) - 0.1f, HullShape.HalfLength(definition) * 0.19f);
+                ShipEquipmentModels.Rig(rig, null, definition);
+                ArmBroadside(hull, definition);
+                BoatshipsRegionalHulls.FitCollider(GetComponent<BoxCollider>(), old, definition);
+            }
+            classSpeed = vessel.Speed;
+            classTurning = vessel.Turning;
+            classAcceleration = vessel.Acceleration;
+            classFloat = BoatshipsRegionalHulls.FloatOffset(definition);
+            VesselClass = vessel;
             return true;
         }
 
-        private static void Stretch(Transform part, Vector3 stretch)
+        /// <summary>Moves her broadside guns and muzzles to the class's gun ports along each rail, cloning the template's
+        /// guns for a bigger battery and scrapping the ones a smaller hull has no port for.</summary>
+        private void ArmBroadside(VoxelHull hull, HullDefinition definition)
         {
-            Vector3 local = part.localPosition;
-            part.localPosition = new Vector3(local.x * stretch.x, local.y, local.z * stretch.z);
+            var guns = new List<Transform>();
+            foreach (Transform part in GetComponentsInChildren<Transform>(true))
+                if (part != transform && part.Find("Barrel") != null && part.GetComponentInChildren<VoxelHull>(true) == null &&
+                    !part.IsChildOf(hull.transform)) guns.Add(part);
+            var ports = new List<float>();
+            portMuzzles = Remount(-1, hull, definition, guns, portMuzzles, ports);
+            starboardMuzzles = Remount(1, hull, definition, guns, starboardMuzzles, ports);
+            SetupReloadArrays();
+        }
+
+        /// <summary>Re-mounts one side's guns and returns its muzzles, fore to aft.</summary>
+        private Transform[] Remount(int side, VoxelHull hull, HullDefinition definition, List<Transform> allGuns,
+            Transform[] oldMuzzles, List<float> ports)
+        {
+            ports.Clear();
+            foreach (HullHardpoint slot in definition.Hardpoints)
+                if (slot.type == HullHardpointType.Cannon && Mathf.Sign(slot.localPosition.x) == side) ports.Add(slot.localPosition.z);
+            ports.Sort((a, b) => b.CompareTo(a));
+            var guns = new List<Transform>();
+            foreach (Transform gun in allGuns)
+                if (Mathf.Sign(hull.transform.InverseTransformPoint(gun.position).x) == side) guns.Add(gun);
+            var muzzles = new List<Transform>();
+            if (oldMuzzles != null) foreach (Transform muzzle in oldMuzzles) if (muzzle != null) muzzles.Add(muzzle);
+
+            Transform gunTemplate = guns.Count > 0 ? guns[0] : null;
+            Transform muzzleParent = muzzles.Count > 0 ? muzzles[0].parent : visualPivot != null ? visualPivot : transform;
+            string sideName = side < 0 ? "Port" : "Starboard";
+            float deck = HullShape.DeckY(definition), half = HullShape.HalfLength(definition), block = definition.BlockSize;
+            var result = new Transform[ports.Count];
+            for (int i = 0; i < ports.Count; i++)
+            {
+                float z = ports[i];
+                // The gun sits just outboard of the rail at her port's station, its muzzle clear of the side.
+                float rail = HullShape.HalfWidthBlocks(definition, 1f, half > 0f ? z / half : 0f) * block + 0.05f;
+                if (gunTemplate != null)
+                {
+                    Transform gun = i < guns.Count ? guns[i] : Instantiate(gunTemplate, gunTemplate.parent);
+                    gun.name = sideName + " Cannon " + (i + 1);
+                    gun.position = hull.transform.TransformPoint(new Vector3(side * rail, deck - 0.11f, z));
+                }
+                Transform muzzle = i < muzzles.Count ? muzzles[i] : new GameObject("Muzzle").transform;
+                if (i >= muzzles.Count) muzzle.SetParent(muzzleParent, false);
+                muzzle.position = hull.transform.TransformPoint(new Vector3(side * (rail + 0.61f), deck - 0.06f, z));
+                result[i] = muzzle;
+            }
+            for (int i = ports.Count; i < guns.Count; i++) Destroy(guns[i].gameObject);
+            for (int i = ports.Count; i < muzzles.Count; i++) Destroy(muzzles[i].gameObject);
+            return result;
         }
 
         public void Shove(Vector3 worldOffset, float speedKept)
@@ -330,10 +382,11 @@ namespace Boatships
             float yaw = Mathf.MoveTowardsAngle(body.rotation.eulerAngles.y, heading, turnRate * classTurning * dt);
             Quaternion rotation = Quaternion.Euler(0f, yaw, 0f);
             crashSpeedFactor = Mathf.MoveTowards(crashSpeedFactor, 1f, CrashRecoveryPerSecond * dt);
-            planarVelocity = (rotation * Vector3.forward) * forwardSpeed * crashSpeedFactor * classSpeed;
+            currentSpeed = Mathf.MoveTowards(currentSpeed, forwardSpeed * classSpeed, BaseAcceleration * classAcceleration * dt);
+            planarVelocity = (rotation * Vector3.forward) * currentSpeed * crashSpeedFactor;
             Vector3 p = body.position + planarVelocity * dt + pendingShove;
             pendingShove = Vector3.zero;
-            float targetY = ocean.SampleHeight(p.x, p.z, Time.fixedTime) + heightAboveWaves;
+            float targetY = ocean.SampleHeight(p.x, p.z, Time.fixedTime) + heightAboveWaves + classFloat;
             p.y = Mathf.Lerp(p.y, targetY, 1f - Mathf.Exp(-6f * dt));
             body.MoveRotation(rotation);
             body.MovePosition(p);

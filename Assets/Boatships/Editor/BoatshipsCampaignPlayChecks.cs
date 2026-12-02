@@ -371,6 +371,75 @@ namespace Boatships.Editor
             Check((ship.position - moored).sqrMagnitude < 1f && hull != null, "The real flagship left her moorings while in the dry dock.");
         }
 
+        /// <summary>An encounter on a continent's waters sails one of the ship classes chosen for her, on that class's hull
+        /// with that class's guns.</summary>
+        private static void CheckEncounterClass(ShipCombatTarget target, EncounterRecord encounter)
+        {
+            ArchipelagoWorld world = Object.FindAnyObjectByType<ArchipelagoWorld>();
+            EnemyShipAI enemy = target.GetComponent<EnemyShipAI>();
+            RegionalShipClass vessel = encounter.VesselClass;
+            Check(encounter.regionChosen && enemy != null && enemy.VesselClass == vessel,
+                "The enemy ship did not sail the class chosen for her encounter.");
+            Check(world == null || !world.HasContinent || vessel != null, "An encounter on the continent's waters sailed no ship class.");
+            if (vessel == null) return;
+            Check(target.Hull.Definition.HullId == vessel.HullId &&
+                target.Hull.Definition.CountSlots(HullHardpointType.Cannon) == vessel.GunsPerSide * 2,
+                "The enemy " + vessel.VesselName + " was not built on her class's hull and gun ports.");
+            Check(encounter.crewMax >= vessel.CrewNeeded, "The enemy " + vessel.VesselName + " sailed short of the hands she needs.");
+        }
+
+        /// <summary>Commissions a Japanese sekibune as if at a Japanese city's yard and checks she sails, arms, mans and
+        /// saves as her class; then rebuilds the sloop, so the rest of the run sails the ship it expects.</summary>
+        private static void CheckShipClasses(PortEconomy economy, BoatshipsSaveCoordinator saves)
+        {
+            BoatshipsShipCommissions commissions = Object.FindAnyObjectByType<BoatshipsShipCommissions>();
+            Transform ship = Object.FindAnyObjectByType<BoatshipsCrewProgression>().transform;
+            VoxelHull hull = ship.GetComponentInChildren<VoxelHull>();
+            ShipCustomization shipyard = ship.GetComponent<ShipCustomization>();
+            ShipArcadeController movement = ship.GetComponent<ShipArcadeController>();
+            BoatshipsShipSaveManager shipSaves = Object.FindAnyObjectByType<BoatshipsShipSaveManager>();
+            Check(commissions != null && commissions.FlagshipClass != null && hull != null && movement != null && shipSaves != null,
+                "The flagship sailed no vessel class.");
+            RegionalShipClass sloop = commissions.FlagshipClass;
+            RegionalShipClass sekibune = BoatshipsRegionalHulls.FleetClass(ContinentRegion.Japan, ShipSize.Medium);
+            var city = new ArchipelagoWorld.IslandSite { Region = ContinentRegion.Japan };
+            var offers = new List<ShipCommissionOffer>();
+            commissions.ListOffers(city, offers);
+            int pick = offers.FindIndex(offer => offer.Class == sekibune);
+            Check(offers.Count == 4 && pick >= 0 && !offers[pick].Current && offers[pick].TradeIn > 0 &&
+                offers[pick].Price == sekibune.Price - offers[pick].TradeIn,
+                "A Japanese yard did not offer its three ships and the sloop, with the old hull in part-exchange.");
+
+            int gold = economy.Gold;
+            economy.TryAdjustGold(offers[pick].Price);
+            Check(commissions.Commission(offers[pick]) && economy.Gold == gold, "Could not commission a sekibune.");
+            Check(commissions.FlagshipClass == sekibune && hull.Definition.HullId == sekibune.HullId,
+                "The sekibune did not become the flagship's hull.");
+            Check(Mathf.Approximately(movement.ClassSpeedMultiplier, sekibune.Speed) &&
+                Mathf.Approximately(movement.ClassTurnMultiplier, sekibune.Turning) &&
+                Mathf.Approximately(movement.ClassAccelerationMultiplier, sekibune.Acceleration),
+                "The sekibune did not sail with her class's speed, turning and acceleration.");
+            Check(hull.Definition.CountSlots(HullHardpointType.Cannon) == sekibune.GunsPerSide * 2 &&
+                shipyard.CountInstalled(HullHardpointType.Cannon) <= sekibune.GunsPerSide * 2,
+                "The sekibune's gun ports did not match her class.");
+            Check(economy.Crew.Count <= sekibune.CrewRoom, "More sailors stayed aboard than the sekibune has berths for.");
+            bool sail = false;
+            foreach (Renderer renderer in ship.GetComponentsInChildren<Renderer>()) sail |= renderer.name == "Sail";
+            Check(sail, "The sekibune flew no sail for the captain's colours.");
+            Check(saves.SaveCheckpoint(), "Could not save the sekibune.");
+            ShipSaveRecord saved = JsonUtility.FromJson<ShipSaveRecord>(BoatshipsSaveStore.Read(shipSaves.SaveFilePath));
+            Check(saved != null && saved.hullId == sekibune.HullId, "The sekibune's hull was not saved.");
+
+            commissions.ListOffers(city, offers);
+            pick = offers.FindIndex(offer => offer.Class == sloop);
+            Check(pick >= 0 && offers.Exists(offer => offer.Current && offer.Class == sekibune),
+                "The yard did not mark the sekibune as the flagship's class.");
+            economy.TryAdjustGold(offers[pick].Price);
+            Check(commissions.Commission(offers[pick]) && commissions.FlagshipClass == sloop &&
+                Mathf.Approximately(movement.ClassSpeedMultiplier, sloop.Speed), "Could not rebuild the sloop.");
+            Check(saves.SaveCheckpoint(), "Could not save the rebuilt sloop.");
+        }
+
         private static DryDockGroup DryDockGroupNamed(BoatshipsDryDockShop shop, string name)
         {
             foreach (DryDockGroup group in shop.Groups) if (group.Name == name) return group;
@@ -496,13 +565,16 @@ namespace Boatships.Editor
                 Check(travel.Mode == TravelMode.Battle, "The world-map battle did not start.");
                 ShipCombatTarget target = director.NearestEnemy(out EncounterRecord encounter, out _);
                 Check(target != null && encounter != null, "Repeatable encounters did not spawn.");
+                CheckEncounterClass(target, encounter);
                 ShipFlooding flooding = target.GetComponent<ShipFlooding>();
                 if (flooding != null) flooding.enabled = false;
+                // Shoot away her stern half, on her own class's hull rather than the flagship's.
+                HullDefinition enemyHull = target.Hull.Definition;
                 var damage = new List<ShipVoxelRecord>();
-                for (int x = 0; x < definition.Width; x++)
-                for (int y = 0; y < definition.Height; y++)
-                for (int z = 0; z < definition.Length / 2; z++)
-                    if (definition.ContainsBlock(x, y, z)) damage.Add(new ShipVoxelRecord { x = x, y = y, z = z, health = 0f });
+                for (int x = 0; x < enemyHull.Width; x++)
+                for (int y = 0; y < enemyHull.Height; y++)
+                for (int z = 0; z < enemyHull.Length / 2; z++)
+                    if (enemyHull.ContainsBlock(x, y, z)) damage.Add(new ShipVoxelRecord { x = x, y = y, z = z, health = 0f });
                 target.Hull.RestoreVoxelDamage(damage);
                 construction.GetComponent<Rigidbody>().position = target.transform.position + target.transform.right * 5f;
                 Check(encounter.crew > 0 && encounter.crewMax >= encounter.crew, "Enemy ship was spawned without a crew.");
@@ -557,9 +629,10 @@ namespace Boatships.Editor
                 construction.GetComponent<BoatshipsCrewProgression>().GetSurvivors(survivors);
                 Check(survivors.Count > 0, "Overboard crew did not remain at sea after flagship recovery.");
                 Check(saves.SaveCheckpoint(), "Could not save the recovered flagship and survivors together.");
+                CheckShipClasses(economy, saves);
                 await CheckLocationChanges(travel);
                 Check(string.IsNullOrEmpty(runtimeError), "Runtime error: " + runtimeError);
-                File.WriteAllText("Library/boatships-play-validation-passed.txt", "UI audits (main menu, campaign pages, character creation steps, world map, story menus, harbour services, first-person HUD), the character creation stepper, keyboard ownership, upgrade, construction, recruiting, cargo trading, Fighter duty, contracts, encounters, boarding, capture, cargo deduplication, unified checkpoints, flagship recovery, survivor persistence, the dry dock and location changes (building, street, town menu, harbour services and shipyard return paths) passed.");
+                File.WriteAllText("Library/boatships-play-validation-passed.txt", "UI audits (main menu, campaign pages, character creation steps, world map, story menus, harbour services, first-person HUD), the character creation stepper, keyboard ownership, upgrade, construction, recruiting, cargo trading, Fighter duty, contracts, encounters, boarding, capture, cargo deduplication, unified checkpoints, flagship recovery, survivor persistence, the dry dock, regional ship classes (encounters, commissions and their saves) and location changes (building, street, town menu, harbour services and shipyard return paths) passed.");
                 Debug.Log("BOATSHIPS_PLAY_VALIDATION_PASSED");
                 SessionState.SetBool(RunningKey, false);
                 EditorApplication.Exit(0);

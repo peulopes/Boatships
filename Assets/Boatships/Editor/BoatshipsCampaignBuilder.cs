@@ -90,6 +90,101 @@ namespace Boatships.Editor
             finally { Object.DestroyImmediate(firstObject); Object.DestroyImmediate(secondObject); }
         }
 
+        /// <summary>Builds every vessel class (the old single regional classes too, for older saves) as a voxel hull and
+        /// checks it can be shot apart and its damage saved, that its slots sit on its deck, and that its rig flies the
+        /// captain's colours.</summary>
+        [MenuItem("Tools/Boatships/Run Ship Class Checks")]
+        public static void RunShipClassChecks()
+        {
+            if (EditorApplication.isPlaying) throw new InvalidOperationException("Exit Play Mode to run ship class checks.");
+            var fleet = new List<RegionalShipClass>();
+            var classes = new List<RegionalShipClass>(BoatshipsRegionalHulls.All);
+            foreach (ContinentRegion region in BoatshipsRegionalHulls.FleetRegions)
+            {
+                BoatshipsRegionalHulls.Fleet(region, fleet);
+                Require(fleet.Count == 3 && !fleet.Contains(null), region + " does not sail three ship classes.");
+                RegionalShipClass legacy = BoatshipsRegionalHulls.LegacyClass(region);
+                Require(legacy != null, region + " lost the class its older saves sail.");
+                classes.Add(legacy);
+            }
+            Material wood = ShipPalette.Solid(new Color(0.45f, 0.3f, 0.18f));
+            Material cloth = ShipPalette.Solid(new Color(0.8f, 0.2f, 0.2f));
+            foreach (RegionalShipClass vessel in classes) CheckShipClass(vessel, wood, cloth);
+            Debug.Log("Boatships ship class checks passed. " + classes.Count +
+                " classes built, shot, restored from saved damage, rigged and moored.");
+        }
+
+        private static void CheckShipClass(RegionalShipClass vessel, Material wood, Material cloth)
+        {
+            HullDefinition definition = BoatshipsRegionalHulls.Definition(vessel);
+            Require(definition != null && BoatshipsRegionalHulls.ClassOf(definition) == vessel, vessel.Id + " has no hull of its own.");
+            GameObject firstObject = new GameObject(vessel.Id + " validation A", typeof(MeshFilter), typeof(MeshRenderer));
+            GameObject secondObject = new GameObject(vessel.Id + " validation B", typeof(MeshFilter), typeof(MeshRenderer));
+            GameObject moored = new GameObject(vessel.Id + " moored validation");
+            try
+            {
+                VoxelHull first = firstObject.AddComponent<VoxelHull>();
+                VoxelHull second = secondObject.AddComponent<VoxelHull>();
+                first.Configure(definition, wood); second.Configure(definition, wood);
+                first.EnableStructuralIntegrity(); second.EnableStructuralIntegrity();
+                Require(first.TotalBlocks > 0 && first.RemainingBlocks == first.TotalBlocks, vessel.Id + " has no hull blocks.");
+
+                Transform mast = null;
+                foreach (HullHardpoint slot in definition.Hardpoints)
+                {
+                    if (slot.type == HullHardpointType.Mast && mast == null)
+                    {
+                        mast = new GameObject("Mast").transform;
+                        mast.SetParent(firstObject.transform, false);
+                        mast.localPosition = slot.localPosition;
+                    }
+                    if (!slot.OnDeck) continue;
+                    int x = Mathf.RoundToInt(slot.localPosition.x / definition.BlockSize + (definition.Width - 1) * 0.5f);
+                    int z = Mathf.RoundToInt(slot.localPosition.z / definition.BlockSize + (definition.Length - 1) * 0.5f);
+                    Require(definition.IsDeckCell(x, z), vessel.Id + " has " + slot.id + " off its deck.");
+                }
+                Require(mast != null, vessel.Id + " has no mast slot.");
+                ShipEquipmentModels.Rig(mast, cloth, definition);
+                Require(HasRenderer(mast, "Sail", cloth), vessel.Id + " flies no sail named Sail in the captain's colours.");
+
+                // A broadside on her starboard beam at the waterline must knock blocks out, and the saved damage must
+                // come back block for block.
+                Vector3 beam = new Vector3(definition.Width * definition.BlockSize, 0f, 0f);
+                Require(first.ApplyImpactWorld(firstObject.transform.TransformPoint(beam), definition.BlockHealth * 4f,
+                    definition.BlockSize * 1.6f), vessel.Id + " shrugged off a broadside.");
+                Require(first.RemainingBlocks < first.TotalBlocks, vessel.Id + " lost no blocks to a broadside.");
+                second.RestoreVoxelDamage(first.CaptureVoxelDamage());
+                Require(second.RemainingBlocks == first.RemainingBlocks &&
+                    second.CaptureVoxelDamage().Count == first.CaptureVoxelDamage().Count,
+                    vessel.Id + " came back from a save with different damage.");
+
+                BoatshipsRegionalVessels.Build(vessel, moored.transform, 1);
+                Require(moored.GetComponentsInChildren<MeshRenderer>(true).Length > 0, vessel.Id + " has no harbour model.");
+            }
+            finally
+            {
+                DestroyGenerated(firstObject); DestroyGenerated(secondObject); DestroyGenerated(moored);
+            }
+        }
+
+        private static bool HasRenderer(Transform root, string name, Material material)
+        {
+            foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true))
+                if (renderer.name == name && renderer.sharedMaterial == material) return true;
+            return false;
+        }
+
+        /// <summary>Destroys a check's object with the meshes made for it, which edit mode never frees on its own.</summary>
+        private static void DestroyGenerated(GameObject root)
+        {
+            foreach (MeshFilter filter in root.GetComponentsInChildren<MeshFilter>(true))
+            {
+                bool owned = filter.GetComponent<LowPolyMeshOwner>() != null || filter.GetComponent<VoxelHull>() != null;
+                if (owned && filter.sharedMesh != null) Object.DestroyImmediate(filter.sharedMesh);
+            }
+            Object.DestroyImmediate(root);
+        }
+
         private static void Require(bool condition, string message)
         { if (!condition) throw new InvalidOperationException(message); }
 
@@ -211,6 +306,7 @@ namespace Boatships.Editor
             EditorSceneManager.OpenScene(CampaignScenePath, OpenSceneMode.Single);
             ValidateCampaign();
             RunHullChecks();
+            RunShipClassChecks();
             RunSaveChecks();
             RunTradeChecks();
             File.WriteAllText("Library/boatships-validation-passed.txt", SceneManager.GetActiveScene().path);
@@ -247,6 +343,7 @@ namespace Boatships.Editor
             if (EditorApplication.isPlaying) throw new InvalidOperationException("Exit Play Mode before building.");
             ValidateCampaign();
             RunHullChecks();
+            RunShipClassChecks();
             RunSaveChecks();
             RunTradeChecks();
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;

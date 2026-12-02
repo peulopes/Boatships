@@ -504,7 +504,8 @@ namespace Boatships
             {
                 if (offer.Current) continue;
                 ShipCommissionOffer order = offer;
-                DryDockOption option = AddOption(hulls, (offer.RegionName != null ? "Commission a " : "Rebuild as a ") + offer.VesselName.ToLowerInvariant(),
+                DryDockOption option = AddOption(hulls, (offer.RegionName != null ? "Commission " : "Rebuild as ") + offer.Class.Article + " " +
+                    offer.VesselName.ToLowerInvariant(),
                     offer.Description + " Your old hull goes in part-exchange; her equipment is carried across where it fits.", DryDockIcon.Ship);
                 option.Price = new DryDockPrice(offer.Price, 0, 0, 0);
                 option.Confirm = true;
@@ -578,22 +579,25 @@ namespace Boatships
 
         private static string GunName(HullHardpoint slot)
         {
-            string station = slot.id.EndsWith("_fore", StringComparison.Ordinal) ? "Fore" :
+            string station = slot.id.EndsWith("_bow", StringComparison.Ordinal) ? "Bow" :
+                slot.id.EndsWith("_fore", StringComparison.Ordinal) ? "Fore" :
+                slot.id.EndsWith("_mid", StringComparison.Ordinal) ? "Waist" :
                 slot.id.EndsWith("_aft", StringComparison.Ordinal) ? "Aft" :
-                slot.id.EndsWith("_mid", StringComparison.Ordinal) ? "Waist" : slot.localPosition.z >= 0f ? "Fore" : "Aft";
+                slot.id.EndsWith("_quarter", StringComparison.Ordinal) ? "Quarter" : slot.localPosition.z >= 0f ? "Fore" : "Aft";
             return station + " gun, " + (slot.localPosition.x < 0f ? "port side" : "starboard");
         }
 
         private static string SlotName(HullHardpoint slot, int index) =>
             slot.id.EndsWith("foredeck", StringComparison.Ordinal) ? "Foredeck" :
+            slot.id.EndsWith("forewaist", StringComparison.Ordinal) ? "Fore waist" :
+            slot.id.EndsWith("_waist", StringComparison.Ordinal) ? "Waist" :
             slot.id.EndsWith("afterdeck", StringComparison.Ordinal) ? "Afterdeck" : "Deck slot " + (index + 1);
 
-        /// <summary>The flagship's vessel class as players know it ("Sloop", a region's brigantine or junk).</summary>
+        /// <summary>The flagship's vessel class as players know it ("Sloop", a region's kobaya or galleon).</summary>
         public static string VesselName(HullDefinition definition)
         {
-            ContinentRegion region = BoatshipsRegionalHulls.RegionOf(definition);
-            return region != ContinentRegion.None && BoatshipsRegionalHulls.TryGetClass(region, out RegionalShipClass shipClass)
-                ? shipClass.VesselName : "Sloop";
+            RegionalShipClass vessel = BoatshipsRegionalHulls.ClassOf(definition);
+            return vessel != null ? vessel.VesselName : "Sloop";
         }
 
         private static string EffectText(int category) =>

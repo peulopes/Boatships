@@ -214,18 +214,30 @@ namespace Boatships
 
         // ───────────────────────────── Hold ─────────────────────────────
 
-        /// <summary>Hold space of the whole fleet: the flagship's hull and storage crates, plus every captured ship.</summary>
+        /// <summary>Hold space of the whole fleet: the flagship's class hold and storage crates, plus every captured ship's
+        /// hold (bigger classes carry more).</summary>
         public int Capacity
         {
             get
             {
-                int hull = flagship != null && flagship.Hull != null ? flagship.Hull.TotalBlocks / 12 : 30;
+                VoxelHull hull = flagship != null ? flagship.Hull : null;
+                RegionalShipClass vessel = hull != null ? BoatshipsRegionalHulls.ClassOf(hull.Definition) : null;
+                int hold = vessel != null ? vessel.Hold : 30 + (hull != null ? hull.TotalBlocks / 12 : 30);
                 int crates = shipyard != null ? shipyard.CountInstalled(ShipEquipmentKind.Storage) : 0;
                 int prizes = 0;
-                if (economy != null) foreach (EncounterRecord record in economy.Campaign.encounters) if (record.captured) prizes++;
-                return 30 + hull + crates * 20 + prizes * 25;
+                if (economy != null)
+                    foreach (EncounterRecord record in economy.Campaign.encounters)
+                    {
+                        if (!record.captured) continue;
+                        RegionalShipClass prize = record.VesselClass;
+                        prizes += prize != null ? prize.Hold : PrizeHold;
+                    }
+                return hold + crates * 20 + prizes;
             }
         }
+
+        /// <summary>Hold space a captured classic sloop adds to the fleet.</summary>
+        private const int PrizeHold = 25;
 
         public int SuppliesLoad => economy == null ? 0 : economy.Wood + economy.Iron + economy.Rations + economy.SpareCannons * SuppliesPerCannon;
 

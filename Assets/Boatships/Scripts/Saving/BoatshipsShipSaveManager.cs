@@ -175,8 +175,8 @@ namespace Boatships
                 Debug.LogError("Boatships M11: " + status + " File: " + path, this);
                 return;
             }
-            // A flagship rebuilt as a regional vessel class sails on that hull again.
-            HullDefinition regional = saved.hullId != hull.Definition.HullId ? BoatshipsRegionalHulls.FromId(saved.hullId) : null;
+            // A flagship rebuilt as another vessel class sails on that hull again.
+            HullDefinition regional = saved.hullId != hull.Definition.HullId ? BoatshipsRegionalHulls.FromHullId(saved.hullId) : null;
             if (regional != null && saved.seed == loadedSeed)
             {
                 HullDefinition built = hull.Definition;

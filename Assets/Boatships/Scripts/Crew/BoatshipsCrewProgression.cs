@@ -292,14 +292,17 @@ namespace Boatships
         {
             float bestGunnery = 0f;
             float bestSailing = 0f;
+            // The captain lends a hand too.
+            int hands = 1;
             if (economy.ActiveSeed == seed && economy.Crew != null)
             for (int i = 0; i < economy.Crew.Count; i++)
             {
                 PortEconomy.CrewMember member = economy.Crew[i];
                 if (member == null) continue;
                 string key = Key(member, i);
-                if (!states.TryGetValue(key, out SailorState s) || s.dead || s.overboard ||
-                    s.health <= 0f || !crew.IsCrewActive(key)) continue;
+                if (!states.TryGetValue(key, out SailorState s) || s.dead || s.overboard || s.health <= 0f) continue;
+                hands++;
+                if (!crew.IsCrewActive(key)) continue;
                 int level = 1 + Mathf.Min(9, s.experience / 40);
                 float skill = Mathf.Clamp(member.skill + (level - 1) * 2, 0, 100) / 100f;
                 // Injured sailors and gunners retain reduced effectiveness.
@@ -310,9 +313,27 @@ namespace Boatships
             }
             GunReloadMultiplier = 1f - bestGunnery * 0.25f;
             SailingSpeedMultiplier = 1f + bestSailing * 0.16f;
-            weapons.CrewReloadMultiplier = GunReloadMultiplier;
+            ApplyManning(hands);
+            // An undermanned ship is slower to work her guns as well as her sails.
+            weapons.CrewReloadMultiplier = GunReloadMultiplier / Manning;
             movement.CrewSpeedMultiplier = SailingSpeedMultiplier;
             movement.CrewTurnMultiplier = 1f + bestSailing * 0.12f;
+        }
+
+        /// <summary>Hands fit to work the ship, the captain included.</summary>
+        public int HandsAboard { get; private set; } = 1;
+        /// <summary>Hands her vessel class needs to be worked at full effect.</summary>
+        public int HandsNeeded { get; private set; } = 1;
+        /// <summary>How well she is worked (1 = fully manned, down to 0.5 with nobody but the captain on a big ship).</summary>
+        public float Manning { get; private set; } = 1f;
+
+        private void ApplyManning(int hands)
+        {
+            RegionalShipClass vessel = playerTarget.Hull != null ? BoatshipsRegionalHulls.ClassOf(playerTarget.Hull.Definition) : null;
+            HandsAboard = hands;
+            HandsNeeded = vessel != null ? vessel.CrewNeeded : 1;
+            Manning = BoatshipsRegionalHulls.ManningFactor(HandsAboard, HandsNeeded);
+            movement.ManningMultiplier = Manning;
         }
 
         private void OnCannonsFired(int numberFired)
@@ -527,6 +548,7 @@ namespace Boatships
             {
                 movement.CrewSpeedMultiplier = 1f;
                 movement.CrewTurnMultiplier = 1f;
+                movement.ManningMultiplier = 1f;
             }
         }
     }

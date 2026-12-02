@@ -4,33 +4,38 @@ using UnityEngine;
 
 namespace Boatships
 {
-    /// <summary>A hull a port's shipwrights will build for the flagship: their region's vessel class, or the classic sloop again.</summary>
+    /// <summary>A hull a port's shipwrights will build for the flagship: one of their region's vessel classes, or the
+    /// classic sloop. The flagship goes in part-exchange, so the price is the class's list price less her trade-in.</summary>
     public readonly struct ShipCommissionOffer
     {
-        public readonly string VesselName;
-        public readonly string Description;
-        /// <summary>The region the class comes from, or null for the classic sloop.</summary>
-        public readonly string RegionName;
+        public readonly RegionalShipClass Class;
+        /// <summary>Gold the yard asks once the flagship is taken in part-exchange.</summary>
         public readonly int Price;
+        /// <summary>What the yard allows for the flagship.</summary>
+        public readonly int TradeIn;
+        /// <summary>Sailors who would go ashore because the new hull has no room for them.</summary>
+        public readonly int PaidOff;
         public readonly HullDefinition Hull;
         /// <summary>The flagship is already this class (nothing to build).</summary>
         public readonly bool Current;
 
-        public ShipCommissionOffer(string vesselName, string description, string regionName, int price, HullDefinition hull, bool current)
+        public ShipCommissionOffer(RegionalShipClass vessel, int price, int tradeIn, int paidOff, HullDefinition hull, bool current)
         {
-            VesselName = vesselName; Description = description; RegionName = regionName;
-            Price = price; Hull = hull; Current = current;
+            Class = vessel; Price = price; TradeIn = tradeIn; PaidOff = paidOff; Hull = hull; Current = current;
         }
+
+        public string VesselName => Class.VesselName;
+        public string Description => Class.Description;
+        public int ListPrice => Class.Price;
+        public string RegionName => ContinentLayout.Name(Class.Region);
     }
 
-    /// <summary>The shipwrights of the continent's cities build their region's vessel class: a captain can have their
-    /// flagship rebuilt as a voyaging canoe, a dhow, a caravel, a junk, a bune, a frigate, a schooner, a longship or a
-    /// whaler, and any shipwright can rebuild a regional vessel as a classic sloop again. Equipment is carried across
-    /// where it fits (see <see cref="ShipCustomization.RefitHull"/>).</summary>
+    /// <summary>The shipwrights of the continent's cities build their region's three vessel classes, small to large, and
+    /// any shipwright can rebuild the flagship as a classic sloop. The flagship is taken in part-exchange (a sale at half
+    /// her price, less for damage); equipment is carried across where it fits (see <see cref="ShipCustomization.RefitHull"/>),
+    /// and sailors the new hull has no room for are paid off. Sets the crew room the flagship's class allows.</summary>
     public sealed class BoatshipsShipCommissions : MonoBehaviour
     {
-        private const int SloopRebuildPrice = 300;
-
         private BoatshipsTravelController travel;
         private PortEconomy economy;
         private Transform flagship;
@@ -38,9 +43,11 @@ namespace Boatships
         private ShipCustomization shipyard;
         private ShipArcadeController movement;
         private ShipFlooding flooding;
-        /// <summary>The classic sloop hull the flagship was built with (to rebuild a regional vessel as a sloop).</summary>
-        private HullDefinition sloop;
         private readonly List<ShipCommissionOffer> offers = new List<ShipCommissionOffer>();
+        private readonly List<RegionalShipClass> fleet = new List<RegionalShipClass>();
+
+        /// <summary>The flagship's vessel class (null only for a hull outside the classes).</summary>
+        public RegionalShipClass FlagshipClass => hull != null ? BoatshipsRegionalHulls.ClassOf(hull.Definition) : null;
 
         public void Configure(BoatshipsTravelController controller, PortEconomy account, Transform ship)
         {
@@ -49,69 +56,92 @@ namespace Boatships
             shipyard = ship != null ? ship.GetComponent<ShipCustomization>() : null;
             movement = ship != null ? ship.GetComponent<ShipArcadeController>() : null;
             flooding = ship != null ? ship.GetComponent<ShipFlooding>() : null;
-            if (hull != null && BoatshipsRegionalHulls.RegionOf(hull.Definition) == ContinentRegion.None) sloop = hull.Definition;
             travel.ShipwrightOptions = AddOptions;
+            PortEconomy.CrewRoomRule = FlagshipCrewRoom;
         }
 
         private void OnDestroy()
         {
             if (travel != null && travel.ShipwrightOptions == (Action<ArchipelagoWorld.IslandSite, List<MapMenuOption>, Action>)AddOptions)
                 travel.ShipwrightOptions = null;
+            if (PortEconomy.CrewRoomRule == (Func<int>)FlagshipCrewRoom) PortEconomy.CrewRoomRule = null;
         }
 
-        /// <summary>The hulls a port's shipwrights build: a continental city's own vessel class (marked current when the
-        /// flagship already is one), and the classic sloop again for a regional vessel.</summary>
+        private int FlagshipCrewRoom()
+        {
+            RegionalShipClass vessel = FlagshipClass;
+            return vessel != null ? vessel.CrewRoom : int.MaxValue;
+        }
+
+        /// <summary>The hulls a port's shipwrights build: a continental city's three classes (the one the flagship already
+        /// is marked current), and the classic sloop at any yard.</summary>
         public void ListOffers(ArchipelagoWorld.IslandSite site, List<ShipCommissionOffer> result)
         {
             result.Clear();
             if (hull == null || shipyard == null || hull.Definition == null) return;
-            ContinentRegion current = BoatshipsRegionalHulls.RegionOf(hull.Definition);
-            if (site.OnContinent && BoatshipsRegionalHulls.TryGetClass(site.Region, out RegionalShipClass shipClass))
-                result.Add(new ShipCommissionOffer(shipClass.VesselName, shipClass.Description, ContinentLayout.Name(site.Region),
-                    shipClass.Price, BoatshipsRegionalHulls.Definition(site.Region), current == site.Region));
-            if (current != ContinentRegion.None && sloop != null)
-                result.Add(new ShipCommissionOffer("Sloop", "The handy single-masted sloop she was first built as.", null,
-                    SloopRebuildPrice, sloop, false));
+            if (site.OnContinent) BoatshipsRegionalHulls.Fleet(site.Region, fleet);
+            else fleet.Clear();
+            RegionalShipClass sloop = BoatshipsRegionalHulls.Find("sloop");
+            if (!fleet.Contains(sloop)) fleet.Add(sloop);
+            RegionalShipClass current = FlagshipClass;
+            int tradeIn = BoatshipsRegionalHulls.TradeInValue(current, HullFraction);
+            foreach (RegionalShipClass vessel in fleet)
+            {
+                bool owned = current == vessel;
+                int paidOff = Mathf.Max(0, economy.Crew.Count - vessel.CrewRoom);
+                result.Add(new ShipCommissionOffer(vessel, Mathf.Max(0, vessel.Price - tradeIn), tradeIn, paidOff,
+                    BoatshipsRegionalHulls.Definition(vessel), owned));
+            }
         }
+
+        private float HullFraction => hull.TotalBlocks > 0 ? (float)hull.RemainingBlocks / hull.TotalBlocks : 1f;
+
+        /// <summary>"Commission a pahi (1,000 gold, 300 off for your sloop)": what the yard builds and what it costs.</summary>
+        public static string OfferText(ShipCommissionOffer offer, string currentName) =>
+            "Commission " + offer.Class.Article + " " + offer.VesselName + " — " + offer.Class.Particulars + " (" + offer.Price + " gold" +
+            (offer.TradeIn > 0 ? ", " + offer.TradeIn + " off for your " + currentName.ToLowerInvariant() : "") + ")" +
+            (offer.PaidOff > 0 ? " — " + offer.PaidOff + " sailor(s) would be paid off for lack of room" : "");
 
         private void AddOptions(ArchipelagoWorld.IslandSite site, List<MapMenuOption> options, Action back)
         {
             ListOffers(site, offers);
+            string currentName = BoatshipsDryDockShop.VesselName(hull != null ? hull.Definition : null);
             foreach (ShipCommissionOffer offer in offers)
             {
-                if (offer.Hull == sloop)
-                    options.Add(new MapMenuOption("Rebuild your flagship as a classic sloop (" + offer.Price + " gold)",
-                        () => { Commission(offer); back?.Invoke(); }, economy.Gold >= offer.Price));
-                else if (offer.Current)
-                    options.Add(new MapMenuOption("Your flagship is already a " + offer.VesselName.ToLowerInvariant() + " of " +
-                        offer.RegionName, null, false));
-                else
-                    options.Add(new MapMenuOption("Commission a " + offer.VesselName.ToLowerInvariant() + " — " + offer.Description +
-                        " (" + offer.Price + " gold, your old hull in part-exchange)",
-                        () => { Commission(offer); back?.Invoke(); }, economy.Gold >= offer.Price));
+                if (offer.Current)
+                {
+                    options.Add(new MapMenuOption("Your flagship is already " + offer.Class.Article + " " + offer.VesselName + " of " + offer.RegionName, null, false));
+                    continue;
+                }
+                ShipCommissionOffer order = offer;
+                options.Add(new MapMenuOption(OfferText(offer, currentName), () => { Commission(order); back?.Invoke(); },
+                    economy.Gold >= offer.Price));
             }
         }
 
         /// <summary>Rebuilds the flagship on a commissioned hull: a fresh, dry hull of the new class with her equipment
-        /// carried across. Returns false when nothing was built (already that class, or not enough gold).</summary>
-        public bool Commission(ShipCommissionOffer offer) =>
-            !offer.Current && Commission(offer.Hull, offer.Price, offer.Hull == sloop ? "sloop" : offer.VesselName);
-
-        private bool Commission(HullDefinition definition, int price, string vesselName)
+        /// carried across, her old hull sold in part-exchange. Returns false when nothing was built (already that class,
+        /// or not enough gold).</summary>
+        public bool Commission(ShipCommissionOffer offer)
         {
-            if (definition == null || hull == null || hull.Definition == definition) return false;
-            if (!economy.TryAdjustGold(-price)) { travel.Notify("You cannot afford the shipwright's price."); return false; }
+            if (offer.Current || offer.Class == null || offer.Hull == null || hull == null) return false;
+            if (!economy.TryAdjustGold(-offer.Price)) { travel.Notify("You cannot afford the shipwright's price."); return false; }
+            string oldName = BoatshipsDryDockShop.VesselName(hull.Definition);
             HullDefinition old = hull.Definition;
-            int left = shipyard.RefitHull(definition);
-            BoatshipsRegionalHulls.FitCollider(flagship != null ? flagship.GetComponent<BoxCollider>() : null, old, definition);
+            int left = shipyard.RefitHull(offer.Hull);
+            BoatshipsRegionalHulls.FitCollider(flagship != null ? flagship.GetComponent<BoxCollider>() : null, old, offer.Hull);
             if (flooding != null) flooding.RestoreFlooding(null);
-            BoatshipsRegionalHulls.ApplySailing(movement, definition);
+            BoatshipsRegionalHulls.ApplySailing(movement, offer.Hull);
+            int paidOff = economy.PayOffCrew(offer.Class.CrewRoom);
             BoatshipsCharacter captain = travel.Character;
             if (captain != null) captain.ApplyShipColors();
             BoatshipsShipSaveManager saves = FindAnyObjectByType<BoatshipsShipSaveManager>();
             if (saves != null) saves.SaveShip();
-            travel.Notify("The shipwrights launch your new " + vesselName.ToLowerInvariant() + "!" +
-                (left > 0 ? " " + left + " fitting(s) would not fit her deck; paid-for ones went back to your stores." : ""));
+            travel.Notify("The shipwrights launch your new " + offer.VesselName + "!" +
+                (offer.TradeIn > 0 ? " Your old " + oldName.ToLowerInvariant() + " fetched " + offer.TradeIn + " gold in part-exchange." : "") +
+                (left > 0 ? " " + left + " fitting(s) would not fit her deck; paid-for ones went back to your stores." : "") +
+                (paidOff > 0 ? " " + paidOff + " sailor(s) had no berth aboard and were paid off." : "") +
+                " She needs " + offer.Class.CrewNeeded + " hands to sail at her best.");
             return true;
         }
     }

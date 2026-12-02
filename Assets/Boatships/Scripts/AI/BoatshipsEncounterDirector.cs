@@ -195,7 +195,8 @@ namespace Boatships
                         0f, -7f * ((follower + 1) / 2)));
                     Vector3 position = Vector3.MoveTowards(actor.transform.position, target, 3.5f);
                     position = world.KeepOnWater(position, 3.5f);
-                    position.y = ocean.SampleHeight(position.x, position.z, Time.time) + 0.55f;
+                    position.y = ocean.SampleHeight(position.x, position.z, Time.time) + 0.55f +
+                        BoatshipsRegionalHulls.FloatOffset(actor.Hull.Definition);
                     actor.GetComponent<Rigidbody>().position = position;
                     actor.transform.rotation = player.transform.rotation;
                     continue;
@@ -260,6 +261,7 @@ namespace Boatships
                 records.Add(new EncounterRecord { id = "campaign_" + serial + "_" + i,
                     kind = (EncounterKind)i, tier = tier, position = position,
                     defenderHealth = 45f + tier * 20f });
+                ChooseVesselClass(records[records.Count - 1], random);
                 records[records.Count - 1].Muster(random);
             }
             if (!economy.TryCampaignChange(progress =>
@@ -271,15 +273,17 @@ namespace Boatships
 
         private void Spawn(EncounterRecord record)
         {
-            record.Muster(new System.Random(record.id.GetHashCode()));
+            var random = new System.Random(record.id.GetHashCode());
+            ChooseVesselClass(record, random);
+            record.Muster(random);
             GameObject clone = Instantiate(template.gameObject, record.position,
                 Quaternion.Euler(0f, record.yaw, 0f));
             clone.name = record.kind + " " + record.shipName + " " + record.id;
             clone.SetActive(true);
             ShipCombatTarget target = clone.GetComponent<ShipCombatTarget>();
-            ChooseVesselClass(record);
+            RegionalShipClass vessel = record.VesselClass;
             // The hull's proportions must be set before her saved damage is laid on it.
-            if (record.region != ContinentRegion.None) clone.GetComponent<EnemyShipAI>().ApplyRegionalClass(record.region);
+            if (vessel != null) clone.GetComponent<EnemyShipAI>().ApplyVesselClass(vessel);
             target.Hull.EnableStructuralIntegrity();
             target.Hull.HullHealthMultiplier = (1f + record.tier * 0.12f) * (record.kind == EncounterKind.ManOfWar ? 1.8f : 1f);
             target.Hull.RestoreVoxelDamage(record.damage);
@@ -288,7 +292,9 @@ namespace Boatships
             EnemyShipAI ai = clone.GetComponent<EnemyShipAI>();
             ai.ConfigureEncounter(record.kind, record.tier, record.position);
             ai.enabled = !record.captured;
-            float scale = record.kind == EncounterKind.ManOfWar ? 1.55f : record.kind == EncounterKind.Brig ? 1.25f : record.kind == EncounterKind.Raider ? 0.85f : 1f;
+            // A vessel class is built at her true size; only a classic template sloop is scaled to stand for her kind.
+            float scale = vessel != null ? 1f : record.kind == EncounterKind.ManOfWar ? 1.55f : record.kind == EncounterKind.Brig ? 1.25f :
+                record.kind == EncounterKind.Raider ? 0.85f : 1f;
             clone.transform.localScale = Vector3.one * scale;
             ArchipelagoNavigationLimiter limiter = clone.GetComponent<ArchipelagoNavigationLimiter>();
             if (limiter == null) limiter = clone.AddComponent<ArchipelagoNavigationLimiter>();
@@ -368,6 +374,7 @@ namespace Boatships
                     kind = kinds[i], tier = tier, position = position,
                     yaw = Mathf.Atan2(toPlayer.x, toPlayer.z) * Mathf.Rad2Deg,
                     defenderHealth = 45f + tier * 20f });
+                ChooseVesselClass(records[records.Count - 1], random);
                 records[records.Count - 1].Muster(random);
             }
             if (!economy.TryCampaignChange(progress =>
@@ -381,15 +388,20 @@ namespace Boatships
         public ShipCombatTarget ActorFor(string id) =>
             id != null && actors.TryGetValue(id, out ShipCombatTarget actor) ? actor : null;
 
-        /// <summary>Ships take the vessel class of the region whose waters they first sail in. Records from before regional
-        /// classes keep the sloop if they already carry damage, which only fits the sloop's hull.</summary>
-        private void ChooseVesselClass(EncounterRecord record)
+        /// <summary>A new ship takes a vessel class, most often from the fleet of the waters she first sails in, sized by
+        /// what she is (raiders small, men-o'-war large). Call before mustering her crew, which the class sets. Records from
+        /// before tiered fleets keep their region's single class, and those from before regional classes keep the sloop if
+        /// they already carry damage, which only fits the sloop's hull.</summary>
+        private void ChooseVesselClass(EncounterRecord record, System.Random random)
         {
             if (record.regionChosen) return;
             record.regionChosen = true;
-            record.region = world != null && world.HasContinent && (record.damage == null || record.damage.Count == 0)
-                ? BoatshipsRegionalHulls.RegionOfWaters(record.position, world.CellSize)
-                : ContinentRegion.None;
+            RegionalShipClass vessel = world != null && world.HasContinent && (record.damage == null || record.damage.Count == 0)
+                ? BoatshipsRegionalHulls.ChooseForEncounter(BoatshipsRegionalHulls.RegionOfWaters(record.position, world.CellSize),
+                    record.kind, random)
+                : null;
+            record.vesselClass = vessel != null ? vessel.Id : null;
+            record.region = vessel != null ? vessel.Region : ContinentRegion.None;
         }
 
         /// <summary>Spawns an unrecorded AI ship (e.g. the merchant the player works aboard).
@@ -402,8 +414,10 @@ namespace Boatships
             clone.name = name;
             clone.SetActive(true);
             ShipCombatTarget target = clone.GetComponent<ShipCombatTarget>();
-            ContinentRegion waters = world.HasContinent ? BoatshipsRegionalHulls.RegionOfWaters(position, world.CellSize) : ContinentRegion.None;
-            if (waters != ContinentRegion.None) clone.GetComponent<EnemyShipAI>().ApplyRegionalClass(waters);
+            // A working merchantman: the middle vessel of the waters she trades in.
+            RegionalShipClass vessel = world.HasContinent
+                ? BoatshipsRegionalHulls.FleetClass(BoatshipsRegionalHulls.RegionOfWaters(position, world.CellSize), ShipSize.Medium) : null;
+            if (vessel != null) clone.GetComponent<EnemyShipAI>().ApplyVesselClass(vessel);
             target.Hull.EnableStructuralIntegrity();
             target.Hull.HullHealthMultiplier = 1f + tier * 0.12f;
             target.Hull.ResetHull();
@@ -453,7 +467,8 @@ namespace Boatships
                 Vector3 target = player.transform.TransformPoint(new Vector3(follower % 2 == 0 ? -7f : 7f,
                     0f, -7f * ((follower + 1) / 2)));
                 target = world.KeepOnWater(target, 3.5f);
-                target.y = ocean.SampleHeight(target.x, target.z, Time.time) + 0.55f;
+                target.y = ocean.SampleHeight(target.x, target.z, Time.time) + 0.55f +
+                    BoatshipsRegionalHulls.FloatOffset(actor.Hull.Definition);
                 actor.transform.position = target;
                 Rigidbody body = actor.GetComponent<Rigidbody>();
                 if (body != null) body.position = target;
