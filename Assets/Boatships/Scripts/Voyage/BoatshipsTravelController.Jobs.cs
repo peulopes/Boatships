@@ -23,8 +23,7 @@ namespace Boatships
             int leadership = character.Skill(CharacterSkill.Leadership);
             foreach (MapFaction employer in employers)
             {
-                ArchipelagoWorld.IslandSite destination = port;
-                for (int i = 0; i < 8 && destination.Cell == port.Cell; i++) destination = ports[rng.Next(ports.Count)];
+                ArchipelagoWorld.IslandSite destination = JobDestination(port, rng);
                 if (destination.Cell == port.Cell) continue;
                 int role = rng.Next(RoleNames.Length);
                 CharacterSkill skill = RoleSkills[role];

@@ -460,6 +460,33 @@ namespace Boatships.Editor
                 Path.Combine(folder, "BoatshipsDryDock_" + name.Replace(' ', '_') + ".png"));
         }
 
+        /// <summary>A new campaign sails the globe: it starts in a capital, with only the waters round it charted and ships
+        /// about, charts more as they are sighted, and saves its charts with the checkpoint.</summary>
+        private static async Task CheckGlobe(BoatshipsTravelController travel, ArchipelagoWorld world, BoatshipsSaveCoordinator saves)
+        {
+            Check(world.IsGlobe, "A new campaign did not get the globe.");
+            BoatshipsCharts charts = Object.FindAnyObjectByType<BoatshipsCharts>();
+            for (int i = 0; i < 30 && charts != null && !charts.Active; i++) await Task.Delay(100);
+            Check(charts != null && charts.Active, "The globe has no charts (fog of war).");
+            Check(travel.AtIsland(out ArchipelagoWorld.IslandSite home) && home.Kind == IslandKind.PortSite && home.OnContinent,
+                "A new captain did not start in a nation's capital.");
+            Vector2 here = travel.Position;
+            Check(charts.IsExplored(here) && charts.IsExplored(home.Center), "The waters round the home port were not charted.");
+            Vector2 far = here + (here.sqrMagnitude > 1f ? -here.normalized : Vector2.right) * 1500f;
+            Check(!charts.IsExplored(far), "Waters far from home were charted before anyone sailed them.");
+            charts.Reveal(far, 60f);
+            Check(charts.IsExplored(far), "Sighted waters were not charted.");
+            int nearby = 0;
+            foreach (MapParty party in travel.Parties) if ((party.position - here).sqrMagnitude < 2000f * 2000f) nearby++;
+            Check(nearby > 0, "No ships sail the waters round the home port.");
+            Check(saves.SaveCheckpoint(), "Could not save the charts: " + saves.Status);
+            string path = BoatshipsCharts.SavePath(world.Seed);
+            var restored = new bool[charts.Explored.Length];
+            Check(BoatshipsSaveStore.Exists(path) && BoatshipsCharts.Decode(JsonUtility.FromJson<ChartsState>(BoatshipsSaveStore.Read(path)), restored),
+                "The charts were not saved with the checkpoint.");
+            for (int i = 0; i < restored.Length; i++) Check(restored[i] == charts.Explored[i], "The saved charts differ from the captain's.");
+        }
+
         private static async void Run()
         {
             Application.logMessageReceived += ObserveLog;
@@ -526,6 +553,8 @@ namespace Boatships.Editor
                     BoatshipsUIAudit.Require(worldMap.transform.Find("Boatships World Map"), "The world map");
                     if (worldMap.MenuOpen) BoatshipsUIAudit.Require(worldMap.transform.Find("Boatships Menus"), "The welcome menu");
                 }
+                Check(voyage != null, "The voyage layer was not installed for the new campaign.");
+                await CheckGlobe(voyage, director.World, saves);
                 docking.JumpToPortForTesting();
                 await Task.Delay(350);
                 docking.Dock();
@@ -632,7 +661,7 @@ namespace Boatships.Editor
                 CheckShipClasses(economy, saves);
                 await CheckLocationChanges(travel);
                 Check(string.IsNullOrEmpty(runtimeError), "Runtime error: " + runtimeError);
-                File.WriteAllText("Library/boatships-play-validation-passed.txt", "UI audits (main menu, campaign pages, character creation steps, world map, story menus, harbour services, first-person HUD), the character creation stepper, keyboard ownership, upgrade, construction, recruiting, cargo trading, Fighter duty, contracts, encounters, boarding, capture, cargo deduplication, unified checkpoints, flagship recovery, survivor persistence, the dry dock, regional ship classes (encounters, commissions and their saves) and location changes (building, street, town menu, harbour services and shipyard return paths) passed.");
+                File.WriteAllText("Library/boatships-play-validation-passed.txt", "UI audits (main menu, campaign pages, character creation steps, world map, story menus, harbour services, first-person HUD), the character creation stepper, keyboard ownership, upgrade, construction, recruiting, cargo trading, Fighter duty, contracts, encounters, boarding, capture, cargo deduplication, unified checkpoints, flagship recovery, survivor persistence, the dry dock, regional ship classes (encounters, commissions and their saves), the globe (a capital start, fog of war, nearby ships, charts saved) and location changes (building, street, town menu, harbour services and shipyard return paths) passed.");
                 Debug.Log("BOATSHIPS_PLAY_VALIDATION_PASSED");
                 SessionState.SetBool(RunningKey, false);
                 EditorApplication.Exit(0);

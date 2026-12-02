@@ -397,8 +397,7 @@ namespace Boatships
             if (record.regionChosen) return;
             record.regionChosen = true;
             RegionalShipClass vessel = world != null && world.HasContinent && (record.damage == null || record.damage.Count == 0)
-                ? BoatshipsRegionalHulls.ChooseForEncounter(BoatshipsRegionalHulls.RegionOfWaters(record.position, world.CellSize),
-                    record.kind, random)
+                ? BoatshipsRegionalHulls.ChooseForEncounter(world.RegionOfWaters(record.position), record.kind, random)
                 : null;
             record.vesselClass = vessel != null ? vessel.Id : null;
             record.region = vessel != null ? vessel.Region : ContinentRegion.None;
@@ -416,7 +415,7 @@ namespace Boatships
             ShipCombatTarget target = clone.GetComponent<ShipCombatTarget>();
             // A working merchantman: the middle vessel of the waters she trades in.
             RegionalShipClass vessel = world.HasContinent
-                ? BoatshipsRegionalHulls.FleetClass(BoatshipsRegionalHulls.RegionOfWaters(position, world.CellSize), ShipSize.Medium) : null;
+                ? BoatshipsRegionalHulls.FleetClass(world.RegionOfWaters(position), ShipSize.Medium) : null;
             if (vessel != null) clone.GetComponent<EnemyShipAI>().ApplyVesselClass(vessel);
             target.Hull.EnableStructuralIntegrity();
             target.Hull.HullHealthMultiplier = 1f + tier * 0.12f;

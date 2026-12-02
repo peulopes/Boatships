@@ -309,6 +309,7 @@ namespace Boatships.Editor
             RunShipClassChecks();
             RunSaveChecks();
             RunTradeChecks();
+            BoatshipsGlobeChecks.RunGlobeChecks();
             File.WriteAllText("Library/boatships-validation-passed.txt", SceneManager.GetActiveScene().path);
             Debug.Log("BOATSHIPS_BATCH_VALIDATION_PASSED");
         }
@@ -346,6 +347,7 @@ namespace Boatships.Editor
             RunShipClassChecks();
             RunSaveChecks();
             RunTradeChecks();
+            BoatshipsGlobeChecks.RunGlobeChecks();
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
             string scene = SceneManager.GetActiveScene().path;
             Directory.CreateDirectory(Path.GetDirectoryName(destination));

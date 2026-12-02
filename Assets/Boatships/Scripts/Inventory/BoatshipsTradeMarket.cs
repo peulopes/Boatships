@@ -117,14 +117,20 @@ namespace Boatships
 
         public static TradeArea AreaOf(ArchipelagoWorld.IslandSite port)
         {
-            if (port.Region != ContinentRegion.None) return (TradeArea)((int)TradeArea.Polynesia + (int)port.Region - (int)ContinentRegion.Polynesia);
+            // A nation's ports (its capital, and on the globe its towns and islands) trade as the nation does.
+            if (port.Nation != ContinentRegion.None) return AreaOf(port.Nation);
             switch (port.Biome)
             {
                 case IslandBiome.Volcanic: return TradeArea.VolcanicIsles;
                 case IslandBiome.Frozen: return TradeArea.FrozenIsles;
+                // Free cities on temperate coasts trade like the nation whose waters they lie in.
+                case IslandBiome.Temperate: return port.Waters != ContinentRegion.None ? AreaOf(port.Waters) : TradeArea.TropicalIsles;
                 default: return TradeArea.TropicalIsles;
             }
         }
+
+        private static TradeArea AreaOf(ContinentRegion region) =>
+            (TradeArea)((int)TradeArea.Polynesia + (int)region - (int)ContinentRegion.Polynesia);
 
         public static string AreaName(TradeArea area)
         {

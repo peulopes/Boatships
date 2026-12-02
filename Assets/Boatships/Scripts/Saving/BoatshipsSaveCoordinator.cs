@@ -49,8 +49,10 @@ namespace Boatships
 #endif
             BoatshipsSaveStore.Initialize(saveDirectory != null ? 0 : PlayerPrefs.GetInt("Boatships.SaveSlot", 0), saveDirectory);
             ArchipelagoWorld world = encounters.World;
-            world.UseSeed(pendingNewGameSeed ?? (saveDirectory != null ? world.Seed :
-                PlayerPrefs.GetInt("Boatships.WorldSeed." + Slot, world.Seed)));
+            int seed = pendingNewGameSeed ?? (saveDirectory != null ? world.Seed :
+                PlayerPrefs.GetInt("Boatships.WorldSeed." + Slot, world.Seed));
+            // Old campaigns keep the map they were made on; new ones get the globe.
+            world.UseSeed(seed, BoatshipsWorldLayout.Resolve(seed, pendingNewGameSeed.HasValue));
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

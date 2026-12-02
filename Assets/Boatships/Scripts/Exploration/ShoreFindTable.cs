@@ -51,6 +51,7 @@ namespace Boatships
             {
                 case IslandBiome.Frozen: return "Collect seabird eggs";
                 case IslandBiome.Volcanic: return "Gather healing herbs";
+                case IslandBiome.Temperate: return "Gather berries and mushrooms";
                 default: return "Gather coconuts and fruit";
             }
         }

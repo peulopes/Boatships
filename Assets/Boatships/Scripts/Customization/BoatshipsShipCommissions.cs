@@ -30,8 +30,8 @@ namespace Boatships
         public string RegionName => ContinentLayout.Name(Class.Region);
     }
 
-    /// <summary>The shipwrights of the continent's cities build their region's three vessel classes, small to large, and
-    /// any shipwright can rebuild the flagship as a classic sloop. The flagship is taken in part-exchange (a sale at half
+    /// <summary>The shipwrights of each nation's capital build its three vessel classes, small to large (its other ports the
+    /// small and medium ones), and any shipwright can rebuild the flagship as a classic sloop. The flagship is taken in part-exchange (a sale at half
     /// her price, less for damage); equipment is carried across where it fits (see <see cref="ShipCustomization.RefitHull"/>),
     /// and sailors the new hull has no room for are paid off. Sets the crew room the flagship's class allows.</summary>
     public sealed class BoatshipsShipCommissions : MonoBehaviour
@@ -73,14 +73,15 @@ namespace Boatships
             return vessel != null ? vessel.CrewRoom : int.MaxValue;
         }
 
-        /// <summary>The hulls a port's shipwrights build: a continental city's three classes (the one the flagship already
-        /// is marked current), and the classic sloop at any yard.</summary>
+        /// <summary>The hulls a port's shipwrights build: a nation's capital builds its three classes and the nation's other
+        /// ports its small and medium ones (the one the flagship already is marked current); any yard builds the classic sloop.</summary>
         public void ListOffers(ArchipelagoWorld.IslandSite site, List<ShipCommissionOffer> result)
         {
             result.Clear();
             if (hull == null || shipyard == null || hull.Definition == null) return;
-            if (site.OnContinent) BoatshipsRegionalHulls.Fleet(site.Region, fleet);
-            else fleet.Clear();
+            BoatshipsRegionalHulls.Fleet(site.Nation, fleet);
+            // Only a capital's yards are big enough to lay down a great ship.
+            if (!site.OnContinent) fleet.RemoveAll(vessel => vessel.Size == ShipSize.Large);
             RegionalShipClass sloop = BoatshipsRegionalHulls.Find("sloop");
             if (!fleet.Contains(sloop)) fleet.Add(sloop);
             RegionalShipClass current = FlagshipClass;

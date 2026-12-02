@@ -78,6 +78,10 @@ namespace Boatships
         private static readonly string[] Traits = { "honourable", "cruel", "cunning", "bold", "greedy" };
         private static readonly string[] Epithets = { "the Red", "Blackheart", "the Drowned", "Iron-Jaw", "the Gull", "Grinning", "Saltblood", "the Widowmaker" };
         private const int MaxRequests = 3;
+        /// <summary>On the globe: how near the flagship lords, quarries and treasure are placed when they can be.</summary>
+        private const float GlobeNearby = 2000f;
+        /// <summary>On the globe a kingdom is won with half of this many ports, not half the world's.</summary>
+        private const int GlobeKingdomPorts = 24;
         private const int MaxMaps = 3;
         private const int MapPrice = 90;
 
@@ -301,10 +305,16 @@ namespace Boatships
             return true;
         }
 
+        /// <summary>A random matching site. On the globe one within reach of the flagship is preferred, so lords, quarries
+        /// and treasure turn up in the waters the captain sails rather than half a world away.</summary>
         private bool Pick(IReadOnlyList<ArchipelagoWorld.IslandSite> sites, Predicate<ArchipelagoWorld.IslandSite> match, out ArchipelagoWorld.IslandSite site)
         {
             var pool = new List<ArchipelagoWorld.IslandSite>();
-            foreach (ArchipelagoWorld.IslandSite s in sites) if (match(s)) pool.Add(s);
+            bool globe = world != null && world.IsGlobe;
+            Vector2 here = travel.Position;
+            foreach (ArchipelagoWorld.IslandSite s in sites)
+                if (match(s) && (!globe || (s.Center - here).sqrMagnitude <= GlobeNearby * GlobeNearby)) pool.Add(s);
+            if (globe && pool.Count == 0) foreach (ArchipelagoWorld.IslandSite s in sites) if (match(s)) pool.Add(s);
             site = pool.Count > 0 ? pool[random.Next(pool.Count)] : default;
             return pool.Count > 0;
         }
@@ -751,7 +761,13 @@ namespace Boatships
 
         // ───────────────────────────── Kingdom and victory ─────────────────────────────
 
-        public int PortsToWin => Mathf.Max(3, Mathf.CeilToInt(travel.PortSites.Count * 0.5f));
+        /// <summary>Ports a kingdom must hold to win: half the archipelago's, or on the globe a dozen (half of 24 at most).</summary>
+        public int PortsToWin =>
+            Mathf.Max(3, Mathf.CeilToInt((world != null && world.IsGlobe ? Mathf.Min(travel.PortSites.Count, GlobeKingdomPorts) : travel.PortSites.Count) * 0.5f));
+
+        /// <summary>"of the archipelago's 14 ports" — or, on the globe, how many ports the world holds.</summary>
+        private string PortsOfTheWorld => world != null && world.IsGlobe ?
+            "ports (of the " + travel.PortSites.Count + " in the world)" : "of the archipelago's " + travel.PortSites.Count + " ports";
 
         private void Proclaim(ArchipelagoWorld.IslandSite site, Action back)
         {
@@ -764,7 +780,7 @@ namespace Boatships
             view().ShowMenu(state.kingdom,
                 "From the steps of the harbour fort you raise your banner and declare a free crown over these waters. " +
                 "Your captains cheer; the Royal Navy calls it rebellion.\n\n" +
-                "Rule " + PortsToWin + " of the archipelago's " + travel.PortSites.Count + " ports and the isles are yours. (You hold " + conquest.CityCount + ".)",
+                "Rule " + PortsToWin + " " + PortsOfTheWorld + " and the isles are yours. (You hold " + conquest.CityCount + ".)",
                 new List<MapMenuOption> { new MapMenuOption("Long may you reign", back) });
             CheckVictory();
         }
