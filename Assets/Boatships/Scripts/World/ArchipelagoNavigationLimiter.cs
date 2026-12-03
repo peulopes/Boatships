@@ -73,7 +73,7 @@ namespace Boatships
             // A ship whose mover is switched off (a prize under tow) has no way on her of her own.
             if (!fresh || ship == null || crashBody == null || ship.RemainingVoxels <= 0) return;
             if (crashBodyBehaviour != null && !crashBodyBehaviour.isActiveAndEnabled) return;
-            float severity = ShipCrashMath.GroundingSeverity(Vector3.Dot(crashBody.PlanarVelocity, towardObstacle));
+            float severity = ShipCrashMath.GroundingSeverity(BoatshipsSeaPace.AtArcadePace(Vector3.Dot(crashBody.PlanarVelocity, towardObstacle)));
             if (severity <= 0f) return;
 
             Vector3 forward = transform.forward;

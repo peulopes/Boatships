@@ -6,6 +6,7 @@ namespace Boatships
     /// <summary>
     /// Prototype arcade navigation and visual buoyancy. The kinematic body is
     /// deliberate: proper collisions and physics-based sinking come later.
+    /// In first person she sails at a realistic pace (<see cref="BoatshipsSeaPace"/>) and can ride at anchor.
     /// </summary>
     [RequireComponent(typeof(Rigidbody))]
     public sealed class ShipArcadeController : MonoBehaviour, IShipCrashBody
@@ -21,6 +22,12 @@ namespace Boatships
         [SerializeField] private float acceleration = 16f;
         [SerializeField] private float deceleration = 11f;
 
+        [Header("First-Person Seamanship")]
+        [Tooltip("Share of full speed at which the rudder bites fully in first person; slower, she answers the helm less.")]
+        [SerializeField, Range(0.05f, 1f)] private float steerageWay = 0.45f;
+        [Tooltip("Share of her turn rate left in first person with no way on her at all.")]
+        [SerializeField, Range(0f, 1f)] private float turningWithoutWay = 0.15f;
+
         [Header("Wave Following")]
         [SerializeField] private float floatOffset = 0.55f;
         [SerializeField] private float waterFollowSpeed = 7f;
@@ -30,6 +37,11 @@ namespace Boatships
         private Rigidbody body;
         private float currentSpeed;
         private Vector3 pendingShove;
+        private readonly BoatshipsAnchor anchor = new BoatshipsAnchor();
+        private float paceApplied = 1f;
+        /// <summary>The course she skids along while an anchor turn brings her bow round.</summary>
+        private Vector3 slideDirection;
+        private bool sliding;
 
         // Optional M13 crew modifiers; defaults preserve baseline arcade controls.
         public float CrewSpeedMultiplier { get; set; } = 1f;
@@ -55,7 +67,11 @@ namespace Boatships
         public float ExternalThrottle { get; set; }
         public float ExternalRudder { get; set; }
         public float CurrentSpeed => currentSpeed;
-        public Vector3 PlanarVelocity => FlatDirection(transform.forward) * currentSpeed;
+        public Vector3 PlanarVelocity => (sliding ? slideDirection : FlatDirection(transform.forward)) * currentSpeed;
+        /// <summary>Her speed under full sail at the current pace, with her crew, upgrades, hull, class, manning and cargo.</summary>
+        public float FullSpeed => forwardSpeed * SpeedFactor * BoatshipsSeaPace.SpeedScale;
+        /// <summary>The bower anchors, worked from the first-person helm. Weighed whenever the helm hands her back.</summary>
+        public BoatshipsAnchor Anchor => anchor;
 
         public void Shove(Vector3 worldOffset, float speedKept)
         {
@@ -93,8 +109,7 @@ namespace Boatships
                 if (!holdingCourse)
                 {
                     holdingCourse = true;
-                    float top = forwardSpeed * Mathf.Max(0.1f, UpgradeSpeedMultiplier * HullSpeedMultiplier * ClassSpeedMultiplier * Manning);
-                    heldThrottle = Mathf.Clamp(currentSpeed / top, -1f, 1f);
+                    heldThrottle = Mathf.Clamp(currentSpeed / Mathf.Max(0.01f, FullSpeed), -1f, 1f);
                 }
                 return new Vector2(0f, heldThrottle);
             }
@@ -112,21 +127,35 @@ namespace Boatships
 
         private float Manning => Mathf.Clamp(ManningMultiplier, 0.5f, 1f);
 
+        private float SpeedFactor => Mathf.Clamp(CrewSpeedMultiplier, 0.5f, 1.5f) * UpgradeSpeedMultiplier * HullSpeedMultiplier *
+            ClassSpeedMultiplier * Manning * Mathf.Clamp(CargoSpeedMultiplier, 0.3f, 1f);
+
         private void FixedUpdate()
         {
+            float dt = Time.fixedDeltaTime;
+            BoatshipsSeaPace.KeepWay(ref currentSpeed, ref paceApplied);
+            // Only the first-person helm works the anchors; any other hand on her sails with them weighed.
+            if (!ExternalControl && anchor.Down) anchor.Stow();
             Vector2 input = ReadMoveInput();
-            float targetSpeed = input.y >= 0f
-                ? input.y * forwardSpeed * Mathf.Clamp(CrewSpeedMultiplier, 0.5f, 1.5f)
-                : input.y * reverseSpeed * Mathf.Clamp(CrewSpeedMultiplier, 0.5f, 1.5f);
-            float speedChange = (Mathf.Abs(input.y) > 0.01f ? acceleration : deceleration) *
-                Mathf.Clamp(ClassAccelerationMultiplier, 0.2f, 2f) * Manning;
-            targetSpeed *= UpgradeSpeedMultiplier * HullSpeedMultiplier * ClassSpeedMultiplier * Manning * Mathf.Clamp(CargoSpeedMultiplier, 0.3f, 1f);
-            currentSpeed = Mathf.MoveTowards(currentSpeed, targetSpeed, speedChange * Time.fixedDeltaTime);
+            AnchorPull pull = anchor.Step(dt, currentSpeed, FullSpeed);
+            float turn;
+            if (pull.Held)
+            {
+                if (pull.Sliding && !sliding) slideDirection = FlatDirection(transform.forward);
+                sliding = pull.Sliding;
+                currentSpeed = pull.Speed;
+                turn = pull.Yaw;
+            }
+            else
+            {
+                sliding = false;
+                currentSpeed = Mathf.MoveTowards(currentSpeed, TargetSpeed(input.y), SpeedChange(input.y) * dt);
+                turn = input.x * TurnRate() * dt;
+            }
 
-            Quaternion yaw = body.rotation * Quaternion.Euler(
-                0f, input.x * turningSpeedDeg * Mathf.Clamp(CrewTurnMultiplier, 0.5f, 1.5f) * ClassTurnMultiplier * Manning * Time.fixedDeltaTime, 0f);
-
-            Vector3 next = body.position + (yaw * Vector3.forward) * currentSpeed * Time.fixedDeltaTime + pendingShove;
+            Quaternion yaw = body.rotation * Quaternion.Euler(0f, turn, 0f);
+            Vector3 course = sliding ? slideDirection : yaw * Vector3.forward;
+            Vector3 next = body.position + course * currentSpeed * dt + pendingShove;
             pendingShove = Vector3.zero;
             float waterHeight = ocean != null ? ocean.SampleHeight(next.x, next.z, Time.fixedTime) : 0f;
             float follow = 1f - Mathf.Exp(-waterFollowSpeed * Time.fixedDeltaTime);
@@ -134,6 +163,29 @@ namespace Boatships
 
             body.MoveRotation(yaw);
             body.MovePosition(next);
+        }
+
+        private float TargetSpeed(float throttle) =>
+            throttle * (throttle >= 0f ? forwardSpeed : reverseSpeed) * SpeedFactor * BoatshipsSeaPace.SpeedScale;
+
+        /// <summary>Way gained or lost per second. In first person she gathers way over many seconds and carries it long
+        /// after the sails are furled; the command view keeps its quick arcade response.</summary>
+        private float SpeedChange(float throttle)
+        {
+            bool driving = Mathf.Abs(throttle) > 0.01f;
+            float rate = !BoatshipsSeaPace.FirstPerson ? (driving ? acceleration : deceleration)
+                : FullSpeed / (driving ? BoatshipsSeaPace.FirstPersonSecondsToFullWay : BoatshipsSeaPace.FirstPersonSecondsToLoseWay);
+            return rate * Mathf.Clamp(ClassAccelerationMultiplier, 0.2f, 2f) * Manning;
+        }
+
+        /// <summary>Degrees a second she turns with the helm hard over. In first person a rudder needs water flowing past it,
+        /// so the less way she has, the less she answers the helm.</summary>
+        private float TurnRate()
+        {
+            float rate = turningSpeedDeg * Mathf.Clamp(CrewTurnMultiplier, 0.5f, 1.5f) * ClassTurnMultiplier * Manning * BoatshipsSeaPace.TurnScale;
+            if (!BoatshipsSeaPace.FirstPerson) return rate;
+            float way = Mathf.Abs(currentSpeed) / Mathf.Max(0.01f, FullSpeed * steerageWay);
+            return rate * Mathf.Lerp(turningWithoutWay, 1f, Mathf.Clamp01(way));
         }
 
         private void LateUpdate()

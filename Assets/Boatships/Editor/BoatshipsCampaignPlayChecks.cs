@@ -133,6 +133,34 @@ namespace Boatships.Editor
             throw new InvalidOperationException("The menu '" + view.MenuTitle + "' has no option '" + label + "'.");
         }
 
+        /// <summary>A sea battle fought in first person: every ship sails at the realistic first-person pace, far slower
+        /// than the command view's, and the flagship's anchor, let go from the helm, brings her up, holds her where she
+        /// lies, and frees her again once the crew have weighed it.</summary>
+        private static async Task CheckSeamanship(BoatshipsTravelController travel, ShipArcadeController sailing, float arcadeFullSpeed)
+        {
+            for (int i = 0; i < 60 && !(travel.FirstPersonActive && sailing.ExternalControl); i++) await Task.Delay(100);
+            Check(travel.FirstPersonActive && sailing.ExternalControl, "The battle did not put the captain at the flagship's wheel in first person.");
+            Check(BoatshipsSeaPace.FirstPerson && Mathf.Approximately(BoatshipsSeaPace.SpeedScale, BoatshipsSeaPace.FirstPersonSpeedScale),
+                "Ships did not sail at the first-person pace in a first-person battle.");
+            Check(sailing.FullSpeed < arcadeFullSpeed * 0.5f, "The flagship still sails at the arcade pace in first person: full speed " +
+                sailing.FullSpeed + " against " + arcadeFullSpeed + " in the command view.");
+
+            BoatshipsAnchor anchor = sailing.Anchor;
+            Check(anchor.State == AnchorState.Stowed && anchor.LetGo(0f), "Could not let go the flagship's anchor.");
+            for (int i = 0; i < 30 && anchor.State == AnchorState.Falling; i++) await Task.Delay(100);
+            await Task.Delay(Mathf.CeilToInt(BoatshipsAnchor.BringUpSeconds * 1000f) + 200);
+            Check(anchor.State == AnchorState.Holding && Mathf.Abs(sailing.CurrentSpeed) < 0.01f,
+                "The anchor did not bring the flagship up: " + anchor.State + " at " + sailing.CurrentSpeed + " m/s.");
+            Vector3 held = sailing.transform.position;
+            await Task.Delay(600);
+            Vector3 drift = sailing.transform.position - held;
+            drift.y = 0f;
+            Check(drift.magnitude < 0.05f, "The flagship moved " + drift.magnitude + " m while riding at anchor.");
+            Check(anchor.Weigh() && anchor.State == AnchorState.Weighing, "The crew could not weigh the anchor.");
+            await Task.Delay(Mathf.CeilToInt(BoatshipsAnchor.WeighSeconds * 1000f) + 300);
+            Check(anchor.State == AnchorState.Stowed, "The anchor was never weighed: " + anchor.State + ".");
+        }
+
         /// <summary>After the flagship is recovered at a port mid-battle: the battle has become the harbour, the town
         /// can be walked in first person with the ship out of the player's hands, and leaving it returns to the map.
         /// Every exit leads one step back: a building's exit to the street, the street to the town's menu, the harbour
@@ -587,11 +615,15 @@ namespace Boatships.Editor
                 docking.Undock();
                 BoatshipsTravelController travel = Object.FindAnyObjectByType<BoatshipsTravelController>();
                 Check(travel != null && travel.Character.HasCharacter, "The created character was not applied.");
+                ShipArcadeController sailing = Object.FindAnyObjectByType<BoatshipsCrewProgression>().GetComponent<ShipArcadeController>();
+                Check(sailing != null, "The flagship had no sailing controls.");
+                float arcadeFullSpeed = BoatshipsSeaPace.AtArcadePace(sailing.FullSpeed);
                 travel.BeginTestBattle();
                 BoatshipsTransitionCurtain curtain = Object.FindAnyObjectByType<BoatshipsTransitionCurtain>();
                 Check(curtain != null && curtain.Covering, "Leaving the map for a battle did not cover the view while islands streamed in.");
                 await Task.Delay(1000);
                 Check(travel.Mode == TravelMode.Battle, "The world-map battle did not start.");
+                await CheckSeamanship(travel, sailing, arcadeFullSpeed);
                 ShipCombatTarget target = director.NearestEnemy(out EncounterRecord encounter, out _);
                 Check(target != null && encounter != null, "Repeatable encounters did not spawn.");
                 CheckEncounterClass(target, encounter);
@@ -661,7 +693,7 @@ namespace Boatships.Editor
                 CheckShipClasses(economy, saves);
                 await CheckLocationChanges(travel);
                 Check(string.IsNullOrEmpty(runtimeError), "Runtime error: " + runtimeError);
-                File.WriteAllText("Library/boatships-play-validation-passed.txt", "UI audits (main menu, campaign pages, character creation steps, world map, story menus, harbour services, first-person HUD), the character creation stepper, keyboard ownership, upgrade, construction, recruiting, cargo trading, Fighter duty, contracts, encounters, boarding, capture, cargo deduplication, unified checkpoints, flagship recovery, survivor persistence, the dry dock, regional ship classes (encounters, commissions and their saves), the globe (a capital start, fog of war, nearby ships, charts saved) and location changes (building, street, town menu, harbour services and shipyard return paths) passed.");
+                File.WriteAllText("Library/boatships-play-validation-passed.txt", "UI audits (main menu, campaign pages, character creation steps, world map, story menus, harbour services, first-person HUD), the character creation stepper, keyboard ownership, upgrade, construction, recruiting, cargo trading, Fighter duty, contracts, encounters, boarding, capture, the first-person sailing pace and the anchor, cargo deduplication, unified checkpoints, flagship recovery, survivor persistence, the dry dock, regional ship classes (encounters, commissions and their saves), the globe (a capital start, fog of war, nearby ships, charts saved) and location changes (building, street, town menu, harbour services and shipyard return paths) passed.");
                 Debug.Log("BOATSHIPS_PLAY_VALIDATION_PASSED");
                 SessionState.SetBool(RunningKey, false);
                 EditorApplication.Exit(0);

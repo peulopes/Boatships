@@ -44,7 +44,7 @@ namespace Boatships
     /// <summary>First-person view: walking on land (CharacterController) or on a moving ship deck
     /// (hull-local coordinates), cutlass and block, flintlock pistol, deck cannons, interactions and a keyboard/mouse HUD.</summary>
     [DefaultExecutionOrder(1000)]
-    public sealed class BoatshipsFirstPerson : MonoBehaviour
+    public sealed partial class BoatshipsFirstPerson : MonoBehaviour
     {
         public const float HumanHeight = 0.8f;
         public const float Reach = 0.75f;
@@ -153,9 +153,6 @@ namespace Boatships
         public HandWeapon Weapon { get; private set; } = HandWeapon.Cutlass;
         public bool Reloading => Time.time < reloadDoneAt;
         public event Action Downed;
-        /// <summary>Standing at the ship's wheel: WASD steers the ship (read <see cref="HelmInput"/>).</summary>
-        public bool AtHelm => atHelm;
-        public Vector2 HelmInput { get; private set; }
         public bool KnockedOut => knockedUntil > 0f;
         public DeckSpace CurrentDeck => mode == Mode.Deck ? deck : null;
         public bool Crossing => Time.time - crossStarted < CrossSeconds;
@@ -297,16 +294,6 @@ namespace Boatships
             yaw = facing; verticalSpeed = 0f;
         }
 
-        /// <summary>Takes the wheel standing at <paramref name="standLocal"/> (deck space), facing the bow.</summary>
-        public void MountHelm(Vector3 standLocal)
-        {
-            if (mode != Mode.Deck || deck == null) return;
-            mounted = null;
-            atHelm = true;
-            deckLocal = deck.Constrain(standLocal, standLocal);
-            yaw = 0f;
-        }
-
         /// <summary>Downed in a ship battle: out of action for a few seconds, then revived where onRevive puts us.</summary>
         public void KnockOut(float seconds, Action onRevive)
         {
@@ -323,7 +310,7 @@ namespace Boatships
             mode = Mode.None;
             OnFoot = false;
             hop = 0f;
-            atHelm = false; knockedUntil = 0f; revived = null; crashShake = 0f; lurchVelocityLocal = Vector3.zero; holdProgress = 0f; HelmInput = Vector2.zero; CombatMode = false;
+            atHelm = false; knockedUntil = 0f; revived = null; crashShake = 0f; lurchVelocityLocal = Vector3.zero; holdProgress = 0f; ClearHelmInput(); CombatMode = false;
             mounted = null; focused = null; deck = null;
             interactables.Clear();
             exitAction = null;
@@ -457,7 +444,7 @@ namespace Boatships
             Vector2 look = input ? ReadLook() : Vector2.zero;
             Blocking = input && mounted == null && !atHelm && Weapon == HandWeapon.Cutlass && ReadBlock();
             if (!pistolLoaded && reloadDoneAt > 0f && Time.time >= reloadDoneAt) { pistolLoaded = true; reloadDoneAt = float.NegativeInfinity; }
-            HelmInput = atHelm ? move : Vector2.zero;
+            ReadHelm(input, move);
             if (atHelm)
             {
                 // Hands on the wheel: look around freely, the ship (not the player) moves.
@@ -895,7 +882,7 @@ namespace Boatships
                 shownPromptState = promptState; shownFocus = focused;
                 string keys = locked ? "" : "\n<color=#B8A27A>Click to look around  ·  Esc opens the menu</color>";
                 if (KnockedOut) promptText.text = "You are knocked out…  back on your feet in " + bucket + "s";
-                else if (atHelm) promptText.text = "At the wheel  —  [A/D] steer   [W/S] raise or lower sail   [E] let go" + keys;
+                else if (atHelm) promptText.text = HelmPrompt + keys;
                 else if (mounted != null)
                     promptText.text = (mounted.Ready ? "Loaded — aim and [Left click] fire" :
                         mounted.Loading ? "Loading…  " + Bar(mounted.LoadProgress) : "Empty — [R] load a cannonball") +

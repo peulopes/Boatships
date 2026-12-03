@@ -134,7 +134,7 @@ namespace Boatships
             ShipFootprint a = Footprint(first), b = Footprint(second);
             if (!ShipCrashMath.TryContact(a, b, out ShipContact contact)) return;
 
-            float severity = ShipCrashMath.Severity(contact.ClosingSpeed);
+            float severity = ShipCrashMath.Severity(BoatshipsSeaPace.AtArcadePace(contact.ClosingSpeed));
             ShipCrashMath.Separation(a, b, contact, out Vector2 firstShove, out Vector2 secondShove);
             float firstKept = 1f, secondKept = 1f;
             bool crashes = FreshContact(first, second) && severity > 0f;

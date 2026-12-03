@@ -58,7 +58,8 @@ namespace Boatships
         }
     }
 
-    /// <summary>Collision rules between ships, kept free of scene objects so they can be tested in Edit Mode.</summary>
+    /// <summary>Collision rules between ships, kept free of scene objects so they can be tested in Edit Mode. Speeds are
+    /// at the command view's arcade pace; first-person callers convert with <see cref="BoatshipsSeaPace.AtArcadePace"/>.</summary>
     public static class ShipCrashMath
     {
         /// <summary>Below this closing speed hulls only bump and grind; no planks break and nobody falls.</summary>

@@ -67,6 +67,14 @@ namespace Boatships
         private float currentSpeed;
         /// <summary>Way gathered per second by the classic sloop.</summary>
         private const float BaseAcceleration = 3f;
+        /// <summary>The pace her speed was last measured at (see <see cref="BoatshipsSeaPace.KeepWay"/>).</summary>
+        private float paceApplied = 1f;
+
+        /// <summary>Way she gathers or loses per second: quick in the command view; in first person as slow to build as
+        /// the player's own ship, so both sides fight at the same realistic pace.</summary>
+        private float Acceleration => classAcceleration * (BoatshipsSeaPace.FirstPerson
+            ? speed * classSpeed * BoatshipsSeaPace.SpeedScale / BoatshipsSeaPace.FirstPersonSecondsToFullWay
+            : BaseAcceleration);
 
         /// <summary>Her vessel class (null for the scene's template ship before a class is applied).</summary>
         public RegionalShipClass VesselClass { get; private set; }
@@ -379,10 +387,11 @@ namespace Boatships
 
         private void FollowOcean(float dt, float forwardSpeed, float heading)
         {
-            float yaw = Mathf.MoveTowardsAngle(body.rotation.eulerAngles.y, heading, turnRate * classTurning * dt);
+            BoatshipsSeaPace.KeepWay(ref currentSpeed, ref paceApplied);
+            float yaw = Mathf.MoveTowardsAngle(body.rotation.eulerAngles.y, heading, turnRate * classTurning * BoatshipsSeaPace.TurnScale * dt);
             Quaternion rotation = Quaternion.Euler(0f, yaw, 0f);
             crashSpeedFactor = Mathf.MoveTowards(crashSpeedFactor, 1f, CrashRecoveryPerSecond * dt);
-            currentSpeed = Mathf.MoveTowards(currentSpeed, forwardSpeed * classSpeed, BaseAcceleration * classAcceleration * dt);
+            currentSpeed = Mathf.MoveTowards(currentSpeed, forwardSpeed * classSpeed * BoatshipsSeaPace.SpeedScale, Acceleration * dt);
             planarVelocity = (rotation * Vector3.forward) * currentSpeed * crashSpeedFactor;
             Vector3 p = body.position + planarVelocity * dt + pendingShove;
             pendingShove = Vector3.zero;

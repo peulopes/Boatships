@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace Boatships
 {
-    public enum Sfx { CannonFire, HullHit, Splash, Pistol, Swing, SwordHit, Clang, CannonLoad, Hammer, Bail, Bell, Click }
+    public enum Sfx { CannonFire, HullHit, Splash, Pistol, Swing, SwordHit, Clang, CannonLoad, Hammer, Bail, Bell, Click, AnchorCable }
 
     /// <summary>
     /// All of the game's sound, synthesised at start-up (no audio files): one-shot effects placed in the world,
@@ -118,7 +118,7 @@ namespace Boatships
             {
                 case Sfx.CannonFire: return 45f;
                 case Sfx.HullHit: case Sfx.Splash: case Sfx.Bell: return 30f;
-                case Sfx.Pistol: return 20f;
+                case Sfx.Pistol: case Sfx.AnchorCable: return 20f;
                 default: return 6f;
             }
         }
@@ -167,6 +167,7 @@ namespace Boatships
             Register(Sfx.Bail, 2, Synth.Bail);
             Register(Sfx.Bell, 1, Synth.Bell);
             Register(Sfx.Click, 1, Synth.Click);
+            Register(Sfx.AnchorCable, 2, Synth.AnchorCable);
             // The long loops (ambience and music) take a moment to render: do it off the main thread.
             musicTask = Task.Run(() => new[] { Synth.Sea(1), Synth.Wind(2), Synth.Creaks(3), Synth.Town(4), Music.Calm(), Music.Battle() });
         }
@@ -246,7 +247,7 @@ namespace Boatships
             float dt = Time.unscaledDeltaTime;
 
             Fade(sea, ashore ? 0.18f : 0.32f, dt, 0.5f);
-            Fade(wind, ashore ? 0.03f : 0.05f + Mathf.Clamp01(speed / 9f) * 0.18f, dt, 0.5f);
+            Fade(wind, ashore ? 0.03f : 0.05f + Mathf.Clamp01(BoatshipsSeaPace.AtArcadePace(speed) / 9f) * 0.18f, dt, 0.5f);
             Fade(creak, onDeck ? 0.32f : speed > 0.5f && !ashore ? 0.1f : 0f, dt, 0.8f);
             Fade(town, mode == TravelMode.Town ? 0.4f : mode == TravelMode.Port ? 0.2f : 0f, dt, 0.6f);
 
@@ -576,6 +577,34 @@ namespace Boatships
                     o[i] = Mathf.Sin(2f * Mathf.PI * 1250f * t) * Mathf.Exp(-t * 95f);
                 }
                 return Normalize(o, 0.6f);
+            }
+
+            /// <summary>An anchor cable running out through the hawse: a fast rattle of iron-bound strikes that slows as it pays out.</summary>
+            public static float[] AnchorCable(int seed)
+            {
+                var d = new Dsp(seed);
+                const float length = 1.6f;
+                float[] o = Buffer(length);
+                var grit = new Band();
+                float nextStrike = 0f, age = 1f, pitch = 1f, ring = 0f, overtone = 0f;
+                for (int i = 0; i < o.Length; i++)
+                {
+                    float t = i / (float)Rate;
+                    if (t >= nextStrike)
+                    {
+                        age = 0f;
+                        pitch = d.Range(0.85f, 1.15f);
+                        nextStrike = t + d.Range(0.8f, 1.2f) / Mathf.Lerp(24f, 9f, t / length);
+                    }
+                    age += 1f / Rate;
+                    ring += 2f * Mathf.PI * 1850f * pitch / Rate;
+                    overtone += 2f * Mathf.PI * 3170f * pitch / Rate;
+                    float metal = (Mathf.Sin(ring) + 0.6f * Mathf.Sin(overtone)) * Mathf.Exp(-age * 70f);
+                    float scrape = grit.Run(d.Noise(), 1200f, 6000f) * Mathf.Exp(-age * 120f) * 1.5f;
+                    float envelope = Mathf.Clamp01(t / 0.05f) * Mathf.Clamp01((length - t) / 0.4f);
+                    o[i] = (metal + scrape) * envelope;
+                }
+                return Normalize(o, 0.75f);
             }
 
             // ── Ambience loops ──

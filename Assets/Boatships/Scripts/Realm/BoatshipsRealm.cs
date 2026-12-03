@@ -870,6 +870,7 @@ namespace Boatships
             TravelMode mode = travel.CurrentMode;
             if (mode == TravelMode.Map && Hint("map", "Click the sea to set a course, click a ship to intercept it. [K] opens your clan: renown, sea lords, requests and treasure charts.")) return;
             if (player != null && player.AtHelm && Hint("helm", "At the wheel: [A]/[D] steer, [W]/[S] raise or lower sail. [E] lets go — she holds her course.")) return;
+            if (player != null && player.AtHelm && Hint("anchor", "[Q] lets go the anchor and she rides where she lies; [Q] again weighs it. Let it go at speed with the helm hard over and she swings round on it: the anchor turn.")) return;
             if (mode == TravelMode.Battle && player != null && player.Active && Hint("deck", "On deck: [E] takes the wheel or a gun, [R] loads it, click fires. Hold [E] on a leak to nail a plank. [1] cutlass, [2] pistol.")) return;
             if (mode == TravelMode.Town && Hint("town", "Ashore: walk up to people and doors and press [E]. [Tab] takes you back to your ship.")) return;
             if (mode == TravelMode.Port && Hint("port", "In port: ask the notables for work, buy treasure charts in the tavern and recruit sailors. Renown lets you lead more of them.")) return;

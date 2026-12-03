@@ -6,7 +6,6 @@ namespace Boatships
     /// and sails the ship in close, then rows ashore from the rail to walk the island, and rows back again.</summary>
     public sealed class BoatshipsIslandExpedition : MonoBehaviour
     {
-        private const float TopSailingSpeed = 9f;
         /// <summary>How far from the ship a beach may be and still be rowed to, in metres.</summary>
         private const float LandingReach = 30f;
         private const float LandingSearchStep = 1f;
@@ -40,10 +39,12 @@ namespace Boatships
         {
             player = firstPerson; travel = controller; finds = shoreFinds;
             player.Downed += OnDowned;
+            helm.Announced += Announce;
         }
 
         private void OnDestroy()
         {
+            helm.Announced -= Announce;
             if (player != null) player.Downed -= OnDowned;
             if (limiter != null) limiter.Struck -= OnShoreStruck;
         }
@@ -59,7 +60,7 @@ namespace Boatships
             ship = ownShip; flooding = shipFlooding; deck = shipDeck; island = site;
             helmLocal = BoatshipsDeckProps.HelmLocal(deck);
             wheel = BoatshipsDeckProps.CreateWheel(deck, helmLocal);
-            helm.Take(shipMovement, TopSailingSpeed);
+            helm.Take(shipMovement, deck);
             limiter = ownShip.GetComponent<ArchipelagoNavigationLimiter>();
             if (limiter != null) limiter.Struck += OnShoreStruck;
             Active = true; Ashore = false;
@@ -110,8 +111,9 @@ namespace Boatships
         private void GoAshore()
         {
             if (!landingInReach || deck == null) return;
-            // The ship rides at anchor while her captain is ashore.
+            // The crew furl the sails and let go the anchor: she rides where she lies while her captain is ashore.
             helm.Furl();
+            helm.LetGoAnchor();
             Ashore = true;
             shoreLanding = landingPoint;
             Vector2 inland = island.Center - new Vector2(shoreLanding.x, shoreLanding.z);
@@ -135,7 +137,14 @@ namespace Boatships
             if (deck == null || !deck.Valid) return;
             if (finds != null) finds.Clear();
             BoardShip(RailToward(shoreLanding), false);
-            travel.Notify("Back aboard. Take the wheel to sail on.");
+            travel.Notify(helm.AtAnchor ? "Back aboard. She rides at anchor: take the wheel and [Q] weighs it to sail on."
+                : "Back aboard. Take the wheel to sail on.");
+        }
+
+        /// <summary>Helm orders are news on deck; ashore, out of earshot, they would only bury what the captain finds.</summary>
+        private void Announce(string line)
+        {
+            if (Active && !Ashore && travel != null) travel.Notify(line);
         }
 
         /// <summary>Running onto the coast or a rock throws the captain about on deck, as in a battle.</summary>
@@ -183,9 +192,10 @@ namespace Boatships
             string advice = Ashore ? "Ashore on " + place + ". " + (finds != null ? finds.Summary() + " " : "") +
                     "The boat on the beach takes you back to your ship."
                 : landingInReach ? "A beach is in reach: go to the rail to row ashore."
-                : player.AtHelm ? "Sail in close to " + place + ": W/S trim the sails, A/D steer. [E] lets go of the wheel."
+                : player.AtHelm ? "Sail in close to " + place + ": W/S trim the sails, A/D steer, Q lets go the anchor. [E] lets go of the wheel."
                 : "Off " + place + ". Take the wheel to sail closer.";
-            string sails = Ashore ? "" : "Sails: " + helm.SailName + "   ";
+            string anchor = helm.AnchorStatus;
+            string sails = Ashore ? "" : "Sails: " + helm.SailName + "   " + (anchor.Length > 0 ? anchor + "   " : "");
             player.SetStatus(sails + advice + (travel.HasMessage ? "\n" + travel.Message : ""));
         }
 

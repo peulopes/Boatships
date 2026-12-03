@@ -63,12 +63,14 @@ namespace Boatships
             collisions = GetComponent<BoatshipsShipCollisions>();
             if (collisions == null) collisions = gameObject.AddComponent<BoatshipsShipCollisions>();
             collisions.Crashed += OnCrash;
+            if (travel != null) helm.Announced += travel.Notify;
         }
 
         private void OnDestroy()
         {
             if (player != null) player.Downed -= OnDowned;
             if (collisions != null) collisions.Crashed -= OnCrash;
+            if (travel != null) helm.Announced -= travel.Notify;
         }
 
         public bool Begin(ShipCombatTarget ownShip, ShipArcadeController shipMovement, WeaponGroupCombat shipWeapons, IList<string> enemyIds)
@@ -84,7 +86,7 @@ namespace Boatships
             Active = true; Abandoned = false;
             BoatshipsAudio.Play2D(Sfx.Bell);
             startedAt = Time.time; sinkingSince = -1f; captures = 0;
-            helm.Take(movement, 9f);
+            helm.Take(movement, own.Deck);
             if (weapons != null) weapons.enabled = false;
             if (crewManager != null)
             {
@@ -447,10 +449,10 @@ namespace Boatships
             string enemy = target != null
                 ? "Enemy " + Mathf.RoundToInt(gap) + "m — hull " + Mathf.RoundToInt(Fraction(target.Ship) * 100f) + "%, crew " + target.LivingAboard()
                 : enemies.Count == 0 ? "No enemy afloat" + (captures > 0 ? " — " + captures + " prize(s) taken" : "") : "";
-            string sails = helm.SailName;
+            string anchor = helm.AnchorStatus;
             player.SetStatus("Hull " + Mathf.RoundToInt(hull * 100f) + "%   Water " + Mathf.RoundToInt(own.Water * 100f / 0.38f) +
                 "%   Leaks " + leaking + (open > leaking ? " (+" + (open - leaking) + " above water)" : "") +
-                "   Planks " + own.PlanksLeft + "   Sails: " + sails +
+                "   Planks " + own.PlanksLeft + "   Sails: " + helm.SailName + (anchor.Length > 0 ? "   " + anchor : "") +
                 "\n" + enemy + (travel.HasMessage ? "\n" + travel.Message : ""));
         }
 
